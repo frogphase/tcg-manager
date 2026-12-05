@@ -19,6 +19,16 @@
   box-sizing: border-box;
 }
 
+/* Das Attribut "hidden" soll immer ausblenden, auch wenn eine Klasse "display" setzt
+   (z. B. .button mit display: block) */
+[hidden] {
+  display: none !important;
+}
+
+a {
+  color: var(--accent);
+}
+
 body {
   margin: 0;
   background: var(--bg);
@@ -88,6 +98,13 @@ main {
   cursor: pointer;
 }
 
+/* Zweitrangiger Button: Umriss statt Füllung */
+.button-secondary {
+  background: transparent;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+}
+
 /* Gesperrt, z. B. während ein Import läuft */
 .button:disabled {
   opacity: 0.6;
@@ -116,6 +133,70 @@ main {
   margin-top: 2rem;
   font-size: 0.8rem;
   color: var(--text-muted);
+}
+
+/* ===== Suche ===== */
+.search-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+/* Gemeinsamer Stil für Suchfeld und Auswahllisten.
+   font-size 16px verhindert, dass mobile Browser beim Antippen hineinzoomen. */
+.search-controls input,
+.search-controls select {
+  min-height: var(--touch);
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+}
+
+/* Drei Filter nebeneinander, jeder gleich breit */
+.filter-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+/* Lange Set-Namen dürfen die Spalte nicht sprengen */
+.filter-row select {
+  min-width: 0;
+  padding: 0 6px;
+  font-size: 14px;
+}
+
+#search-status {
+  margin: 8px 0;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+/* ===== Kartenliste ===== */
+.card-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card-item {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.card-name {
+  font-weight: 600;
+}
+
+.card-details,
+.card-sets {
+  color: var(--text-muted);
+  font-size: 0.85rem;
 }
 
 /* ===== Navigation unten ===== */

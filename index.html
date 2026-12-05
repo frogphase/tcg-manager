@@ -19,7 +19,20 @@
   <main>
     <!-- Jede Ansicht ist eine section. app.js blendet alle außer der aktiven aus (Attribut "hidden"). -->
     <section id="view-suche" data-title="Suche">
-      <p class="placeholder">Hier kommt die Kartensuche hin.</p>
+      <div class="search-controls">
+        <!-- enterkeyhint: Android-Tastatur zeigt eine Lupe statt "Enter" -->
+        <input type="search" id="search-query" placeholder="Kartenname …"
+               aria-label="Kartenname" autocomplete="off" enterkeyhint="search">
+        <div class="filter-row">
+          <select id="filter-set" aria-label="Set"></select>
+          <select id="filter-rarity" aria-label="Seltenheit"></select>
+          <select id="filter-element" aria-label="Element"></select>
+        </div>
+      </div>
+
+      <p id="search-status" role="status">Wird geladen …</p>
+      <ul id="search-results" class="card-list"></ul>
+      <button type="button" id="search-more" class="button button-secondary" hidden>Weitere anzeigen</button>
     </section>
 
     <section id="view-sammlung" data-title="Meine Sammlung" hidden>

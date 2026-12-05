@@ -74,6 +74,9 @@ async function handleImportClick() {
     }
     messageEl.className = 'success';
     messageEl.textContent = text;
+
+    // Signal an andere Ansichten (z. B. Suche): Kartendaten haben sich geändert
+    window.dispatchEvent(new CustomEvent('carddata-changed'));
   } catch (error) {
     console.error('Import der Kartendaten fehlgeschlagen:', error);
     messageEl.className = 'error';
