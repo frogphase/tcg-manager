@@ -8,6 +8,7 @@
   --accent: #d9a441;
   --border: #3d3933;
   --error: #ef7a6d;
+  --success: #8fc78a;
 
   --touch: 48px;       /* Mindesthöhe für Touch-Flächen (Android-Empfehlung) */
   --nav-height: 60px;
@@ -69,6 +70,41 @@ main {
 
 .panel p {
   margin: 0;
+}
+
+/* ===== Buttons ===== */
+.button {
+  display: block;
+  width: 100%;
+  min-height: var(--touch);
+  margin-top: 12px;
+  padding: 0 var(--gap);
+  border: none;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #1c1a17;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Gesperrt, z. B. während ein Import läuft */
+.button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+/* Meldung unter einem Button; leer = unsichtbar, damit kein Leerraum entsteht */
+#import-message {
+  margin-top: 8px;
+}
+
+#import-message:empty {
+  display: none;
+}
+
+.success {
+  color: var(--success);
 }
 
 /* Fehlermeldungen sichtbar machen */
