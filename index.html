@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <!-- Sorgt dafür, dass die Seite auf dem Handy in Gerätebreite angezeigt wird statt verkleinert -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- Farbe der Android-Statusleiste -->
+  <meta name="theme-color" content="#1c1a17">
+  <title>Sorcery Collection Manager</title>
+  <link rel="stylesheet" href="css/style.css">
+  <!-- type="module" erlaubt import/export zwischen JS-Dateien -->
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <h1 id="view-title">Suche</h1>
+  </header>
+
+  <main>
+    <!-- Jede Ansicht ist eine section. app.js blendet alle außer der aktiven aus (Attribut "hidden"). -->
+    <section id="view-suche" data-title="Suche">
+      <p class="placeholder">Hier kommt die Kartensuche hin.</p>
+    </section>
+
+    <section id="view-sammlung" data-title="Meine Sammlung" hidden>
+      <p class="placeholder">Hier kommt deine Sammlung hin.</p>
+    </section>
+
+    <section id="view-einstellungen" data-title="Einstellungen" hidden>
+      <p class="placeholder">Hier kommen Kartendaten-Import und Export/Import hin.</p>
+
+      <!-- Pflichthinweis laut Community-Use-Policy von Erik's Curiosa -->
+      <p class="disclaimer">
+        Inoffizielles Fan-Projekt, kostenlos und nicht mit Erik's Curiosa verbunden.
+        Sorcery: Contested Realm ist eine Marke von Erik's Curiosa Limited.
+      </p>
+    </section>
+  </main>
+
+  <!-- Navigation unten: mit dem Daumen gut erreichbar -->
+  <nav class="bottom-nav">
+    <a href="#suche" data-view="suche">Suche</a>
+    <a href="#sammlung" data-view="sammlung">Sammlung</a>
+    <a href="#einstellungen" data-view="einstellungen">Einstellungen</a>
+  </nav>
+</body>
+</html>
