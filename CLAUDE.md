@@ -42,6 +42,12 @@ Alles, was wir jetzt bauen, soll den späteren Umstieg auf Phase 2 einfach mache
 6. Keine hartcodierten Werte, wo sie sich ändern können (Sets, Seltenheiten usw. kommen aus den Daten).
 7. Saubere Trennung: reine Hilfsfunktionen (Filtern, Zählen, Sortieren) getrennt von Darstellung und Speicherung.
 
+## Sicherheit
+- **Fremde Daten nie als HTML einsetzen (Schutz vor XSS).** Alles aus der API, aus importierten Backup-Dateien und aus Nutzereingaben kommt per `textContent` bzw. `createElement` in die Seite, nie per `innerHTML`, `insertAdjacentHTML` o. Ä.
+- Abhängigkeiten klein halten. Fremden Code nur nach Durchsicht ins Projekt übernehmen, als lokale Kopie in `js/vendor/` mit Lizenzdatei.
+- Keine Geheimnisse (Passwörter, private Schlüssel) ins Repository. Es ist öffentlich.
+- Lokaler Testserver nur für den eigenen PC: `npx serve -l tcp://127.0.0.1:3000`. Handy-Test per USB-Port-Weiterleitung (`chrome://inspect`).
+
 ## Design
 - Mobile-first, gut bedienbar mit einer Hand
 - Große Touch-Flächen (z. B. +/- Buttons für die Anzahl)
