@@ -96,6 +96,71 @@ export async function countCardData() {
   return { cards, printings };
 }
 
+// ===== Sammlung =====
+
+// Vorerst gibt es nur einen lokalen Nutzer.
+// In Phase 2 wird daraus die echte Nutzer-ID nach dem Login.
+export const LOCAL_USER_ID = 'local';
+
+// Alle Sammlungseinträge des Nutzers.
+export async function getCollection() {
+  const db = await getDB();
+  return db.getAllFromIndex('collection', 'user_id', LOCAL_USER_ID);
+}
+
+// Ändert die Anzahl eines Drucks in der Sammlung um delta (z. B. +1 oder -1).
+// - Gibt es noch keinen Eintrag und delta > 0: neuer Eintrag mit eigener UUID.
+// - Fällt die Anzahl auf 0: Eintrag wird gelöscht.
+// Liefert die neue Anzahl.
+//
+// Nachsehen und Ändern laufen in EINER Transaktion. IndexedDB arbeitet solche
+// Transaktionen nacheinander ab. So entstehen bei schnellem Doppeltipp auf "+"
+// keine zwei Einträge (Race Condition).
+//
+// Vorerst gibt es einen Eintrag pro Druck. Wenn später Zustand/Notiz bearbeitbar
+// werden, kann es mehrere Einträge pro Druck geben – dann muss das hier angepasst werden.
+export async function changeQuantity(printingId, delta) {
+  const db = await getDB();
+  const tx = db.transaction('collection', 'readwrite');
+  const store = tx.store;
+
+  try {
+    const entries = await store.index('printing_id').getAll(printingId);
+    const entry = entries.find((e) => e.user_id === LOCAL_USER_ID);
+    const now = new Date().toISOString();
+    let newQuantity = 0;
+
+    if (entry) {
+      newQuantity = Math.max(0, entry.quantity + delta);
+      if (newQuantity === 0) {
+        await store.delete(entry.id);
+      } else {
+        await store.put({ ...entry, quantity: newQuantity, updated_at: now });
+      }
+    } else if (delta > 0) {
+      newQuantity = delta;
+      await store.add({
+        id: crypto.randomUUID(),
+        user_id: LOCAL_USER_ID,
+        printing_id: printingId,
+        quantity: newQuantity,
+        condition: null,
+        note: '',
+        created_at: now,
+        updated_at: now,
+      });
+    }
+
+    await tx.done;
+    return newQuantity;
+  } catch (error) {
+    // Die Transaktion bricht bei einem Fehler von selbst ab.
+    // tx.done "abholen", damit kein unbehandelter Fehler in der Konsole landet.
+    tx.done.catch(() => {});
+    throw error;
+  }
+}
+
 // ===== Verwaltungsinfos =====
 
 // Liefert undefined, wenn es den Eintrag noch nicht gibt.

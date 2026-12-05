@@ -70,12 +70,25 @@ function convertEngine(engine) {
   };
 }
 
-function convertPrinting(apiPrinting, cardId) {
+// Manche Karten gibt es im selben Set mehrfach mit verschiedenen Bildern (z. B. die Spielmarke "Frog"
+// in blau, grün, rot). Das steht nur im Slug des Drucks: "001-frog_blue-bt-s" bei Karten-Slug "frog".
+// Aufbau des Slugs: Set-Code - Name/Variante - Produkt-Kürzel - Finish-Kürzel.
+// Liefert z. B. "blue", oder null, wenn es keine besondere Variante ist.
+function variantFromSlug(printingSlug, cardSlug) {
+  const parts = printingSlug?.split('-');
+  if (!parts || parts.length < 4 || !cardSlug) return null;
+  const namePart = parts.slice(1, -2).join('-');
+  if (!namePart.startsWith(`${cardSlug}_`)) return null;
+  return namePart.slice(cardSlug.length + 1).replace(/_/g, ' ');
+}
+
+function convertPrinting(apiPrinting, apiCard) {
   const meta = apiPrinting.meta ?? {};
   return {
     id: apiPrinting.id,
-    card_id: cardId,
+    card_id: apiCard.id,
     slug: apiPrinting.slug ?? null,
+    variant: variantFromSlug(apiPrinting.slug, apiCard.slug),   // meist null
     set_code: apiPrinting.set?.code ?? null,   // z. B. "001"; taugt auch zum Sortieren der Sets
     set_name: apiPrinting.set?.name ?? null,   // z. B. "Alpha"
     finish: meta.finish ?? null,               // Standard, Foil, Rainbow
@@ -121,7 +134,7 @@ export function convertApiData(apiCards) {
         skipped++;
         continue;
       }
-      printings.push(convertPrinting(apiPrinting, apiCard.id));
+      printings.push(convertPrinting(apiPrinting, apiCard));
     }
   }
 

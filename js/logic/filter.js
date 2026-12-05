@@ -1,7 +1,7 @@
 // filter.js – reine Funktionen für die Kartensuche.
 // Kein Zugriff auf Anzeige oder Speicher: Daten rein, Ergebnis raus.
 
-import { compareText, sortByName, sortRarities } from './sort.js';
+import { compareText, sortByName, sortRarities, sortPrintings } from './sort.js';
 
 // Macht Text vergleichbar: Kleinbuchstaben, Akzente entfernt ("Brocéliande" → "broceliande", "Maelström" → "maelstrom").
 // normalize('NFD') zerlegt z. B. "é" in "e" + Akzentzeichen, die Regex entfernt die Akzentzeichen.
@@ -11,23 +11,31 @@ export function normalizeText(text) {
 
 // Bereitet Karten und Drucke einmalig für die Suche auf.
 // Ergebnis: eine nach Namen sortierte Liste von "Einträgen":
-//   { card, searchName, setCodes: Set mit allen Set-Codes, sets: [{ code, name }] }
+//   { card, printings: sortierte Drucke der Karte, searchName,
+//     setCodes: Set mit allen Set-Codes, sets: [{ code, name }] }
 export function buildSearchEntries(cards, printings) {
-  // Drucke nach Karten-ID gruppieren, um die Sets jeder Karte zu kennen
-  const setsByCard = new Map();
+  // Drucke nach Karten-ID gruppieren
+  const printingsByCard = new Map();
   for (const printing of printings) {
-    if (!printing.set_code) continue;
-    if (!setsByCard.has(printing.card_id)) setsByCard.set(printing.card_id, new Map());
-    setsByCard.get(printing.card_id).set(printing.set_code, printing.set_name ?? printing.set_code);
+    if (!printingsByCard.has(printing.card_id)) printingsByCard.set(printing.card_id, []);
+    printingsByCard.get(printing.card_id).push(printing);
   }
 
   const entries = cards.map((card) => {
-    const setMap = setsByCard.get(card.id) ?? new Map();
+    const cardPrintings = sortPrintings(printingsByCard.get(card.id) ?? []);
+
+    // Sets der Karte ohne Doppelte (eine Karte hat oft mehrere Drucke im selben Set)
+    const setMap = new Map();
+    cardPrintings.forEach((p) => {
+      if (p.set_code) setMap.set(p.set_code, p.set_name ?? p.set_code);
+    });
     const sets = [...setMap]
       .map(([code, name]) => ({ code, name }))
       .sort((a, b) => compareText(a.code, b.code)); // Set-Code = zeitliche Reihenfolge
+
     return {
       card,
+      printings: cardPrintings,
       searchName: normalizeText(card.name),
       setCodes: new Set(setMap.keys()),
       sets,
