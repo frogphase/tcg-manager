@@ -30,10 +30,12 @@ Alles, was wir jetzt bauen, soll den späteren Umstieg auf Phase 2 einfach mache
    Der Rest der App ruft ausschließlich Funktionen wie `getCollection()`, `addCard()`, `updateCard()`, `removeCard()` auf und weiß nicht, wo die Daten liegen.
    In Phase 2 wird nur diese Datei auf Supabase umgestellt.
 2. **Kartendaten und Sammlung trennen.**
-   - `cards`: alle existierenden Karten (Name, Set, Seltenheit, Typ, Element, Bild usw.), aus einer externen Quelle importiert
-   - `collection`: was ich besitze (eigene ID, Karten-ID, Anzahl, Foil ja/nein, Zustand, Notiz)
+   - `cards`: alle existierenden Karten mit ihren Spielwerten (Name, Typ, Seltenheit, Element, Kosten, Regeltext usw.), aus der API importiert
+   - `printings`: jeder einzelne Druck einer Karte (Set, Finish Standard/Foil/Rainbow, Künstler usw.), aus der API importiert
+   - `collection`: was ich besitze (eigene ID, `user_id`, `printing_id`, Anzahl, Zustand, Notiz).
+     Foil ist kein eigenes Feld: Standard und Foil sind in der API getrennte Drucke, das Finish ergibt sich aus dem Druck.
 3. **Stabile, eindeutige IDs.**
-   Karten behalten die IDs aus der Datenquelle. Sammlungseinträge bekommen eigene, eindeutige IDs (z. B. UUIDs), damit sie später sauber zu Supabase hochgeladen werden können.
+   Karten und Drucke behalten die IDs aus der Datenquelle. Sammlungseinträge bekommen eigene, eindeutige IDs (z. B. UUIDs), damit sie später sauber zu Supabase hochgeladen werden können.
 4. **`user_id` von Anfang an.**
    Jeder Sammlungseintrag hat eine `user_id`, auch wenn es vorerst nur einen lokalen Nutzer gibt.
 5. **Export/Import als JSON** gehört zu den ersten Funktionen. Das ist Backup und Umzugsweg zugleich.
@@ -67,8 +69,30 @@ Alles, was wir jetzt bauen, soll den späteren Umstieg auf Phase 2 einfach mache
 - Upload der lokalen Sammlung
 - Sammlungen mit Freunden vergleichen, Tauschkarten anbieten
 
+## Kartendaten (entschieden)
+- Quelle: offizielle Sorcery-API `https://api.sorcerytcg.com/api/cards` (ein Abruf liefert alle Karten, CORS erlaubt, max. 30 Abrufe/Minute).
+- Die API nicht live bei jeder Suche abfragen: Daten importieren, lokal speichern, gelegentlich per Button aktualisieren.
+- Die API-Felder können sich ändern: Nur `cardImport.js` kennt das API-Format und wandelt es in unser eigenes Format um.
+- MVP **ohne Kartenbilder**. Die API liefert keine Bilder, und das CDN des Verlags darf nicht eingebunden werden. Bilder später ggf. als selbst gehostete, verkleinerte Vorschaubilder.
+- Nutzungsbedingungen (sorcerytcg.com/community-use): App bleibt kostenlos, ohne Bezahlschranke, kein Sorcery-Logo, und sie wird sichtbar als inoffiziell gekennzeichnet, z. B. „Inoffizielles Fan-Projekt. Sorcery: Contested Realm ist eine Marke von Erik's Curiosa Limited.“
+
+## Ordnerstruktur
+```
+index.html, manifest.json, sw.js   (sw.js muss im Hauptordner liegen)
+css/style.css
+js/app.js            Start und Wechsel zwischen den Ansichten
+js/storage.js        einziger Datenzugriff (IndexedDB)
+js/cardImport.js     API abrufen und ins eigene Format umwandeln
+js/backup.js         Export/Import der Sammlung als JSON
+js/logic/            reine Hilfsfunktionen (filter.js, sort.js, stats.js)
+js/views/            Darstellung (searchView.js, collectionView.js, settingsView.js)
+icons/               App-Icons (192 und 512 px)
+```
+JavaScript als ES-Module (`import`/`export`), ohne Build-Tool.
+
 ## Offene Fragen
-- Woher kommen die Kartendaten? (offizielle API, Community-Datenbank, CSV?) Bitte zuerst recherchieren und Optionen mit Vor- und Nachteilen vorstellen, auch zu Nutzungsbedingungen und Kartenbildern.
+- Nutzen wir die Bibliothek `idb` für IndexedDB? Entscheiden wir beim Schritt `storage.js`.
+- Liefern wir zusätzlich eine Kopie der Kartendaten (`data/cards.json`) mit, damit auch der allererste Start offline klappt?
 
 ## Arbeitsweise
 - Nach jedem funktionierenden Schritt einen Git-Commit mit verständlicher Nachricht vorschlagen.
