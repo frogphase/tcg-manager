@@ -1,11 +1,11 @@
 // searchView.js – Darstellung der Ansicht "Suche".
 // Liest die Eingaben, ruft die Filterlogik auf und baut die Ergebnisliste.
-// Eine Karte antippen klappt ihre Drucke mit +/- Buttons auf.
 // Daten kommen nur über storage.js, Filtern/Sortieren/Zählen nur über logic/.
 
-import { getAllCards, getAllPrintings, getCollection, changeQuantity } from '../storage.js';
+import { getAllCards, getAllPrintings, getCollection } from '../storage.js';
 import { buildSearchEntries, getFilterOptions, filterEntries } from '../logic/filter.js';
-import { quantitiesByPrinting, countOwned } from '../logic/stats.js';
+import { quantitiesByPrinting } from '../logic/stats.js';
+import { renderCardItem, make, elementLabel } from './cardList.js';
 
 const PAGE_SIZE = 100; // so viele Treffer auf einmal anzeigen
 
@@ -13,24 +13,10 @@ let entries = [];             // alle Karten, für die Suche aufbereitet
 let quantities = new Map();   // printing_id → Anzahl in meiner Sammlung
 let expandedCardId = null;    // welche Karte gerade aufgeklappt ist (höchstens eine)
 let visibleLimit = PAGE_SIZE;
+let collectionDirty = false;  // Sammlung wurde in einer anderen Ansicht geändert
 
 // Kurzer Zugriff auf die HTML-Elemente der Ansicht
 const el = (id) => document.getElementById(id);
-
-// Hilfsfunktion: Element mit Klasse und Text erzeugen (Text per textContent → Schutz vor XSS)
-function make(tag, className, text) {
-  const element = document.createElement(tag);
-  if (className) element.className = className;
-  if (text !== undefined) element.textContent = text;
-  return element;
-}
-
-// Anzeige-Texte für Werte aus den Daten, die nicht selbsterklärend sind
-const ELEMENT_LABELS = { None: 'Ohne Element' };
-const elementLabel = (element) => ELEMENT_LABELS[element] ?? element;
-
-// "PreconstructedDeck" → "Preconstructed Deck"
-const productLabel = (product) => product?.replace(/([a-z])([A-Z])/g, '$1 $2');
 
 // ===== Daten laden =====
 
@@ -51,11 +37,24 @@ async function loadData() {
 
     entries = buildSearchEntries(cards, printings);
     quantities = quantitiesByPrinting(collection);
+    collectionDirty = false;
     fillFilterOptions(getFilterOptions(entries));
     render();
   } catch (error) {
     console.error('Kartendaten konnten nicht geladen werden:', error);
     showStatus(`Fehler beim Laden der Kartendaten: ${error.message}`, 'error');
+  }
+}
+
+// Nur die Anzahlen neu laden (z. B. nach Änderungen in "Meine Sammlung").
+async function reloadQuantities() {
+  try {
+    quantities = quantitiesByPrinting(await getCollection());
+    collectionDirty = false;
+    render();
+  } catch (error) {
+    console.error('Sammlung konnte nicht geladen werden:', error);
+    showStatus(`Fehler beim Laden der Sammlung: ${error.message}`, 'error');
   }
 }
 
@@ -97,7 +96,17 @@ function render() {
   });
 
   const shown = results.slice(0, visibleLimit);
-  el('search-results').replaceChildren(...shown.map(renderEntry));
+  el('search-results').replaceChildren(...shown.map((entry) =>
+    renderCardItem(entry, {
+      quantities,
+      isExpanded: entry.card.id === expandedCardId,
+      onToggle: () => {
+        expandedCardId = entry.card.id === expandedCardId ? null : entry.card.id;
+        render();
+      },
+      source: 'search',
+    })
+  ));
 
   if (results.length === 0) {
     showStatus('Keine Karte gefunden. Suchbegriff oder Filter ändern.');
@@ -111,120 +120,6 @@ function render() {
   const remaining = results.length - shown.length;
   el('search-more').hidden = remaining <= 0;
   el('search-more').textContent = `Weitere anzeigen (${remaining.toLocaleString('de-DE')} übrig)`;
-}
-
-// Zeigt die Besitz-Anzahl neben dem Kartennamen (ausgeblendet bei 0).
-function updateOwnedBadge(badge, count) {
-  badge.textContent = count;
-  badge.hidden = count === 0;
-  badge.setAttribute('aria-label', `${count} in meiner Sammlung`);
-}
-
-// Baut einen Listeneintrag für eine Karte.
-function renderEntry(entry) {
-  const { card, sets, printings } = entry;
-  const isExpanded = card.id === expandedCardId;
-
-  const item = make('li', 'card-item');
-
-  // Der ganze Kopf ist ein Button: große Touch-Fläche zum Auf-/Zuklappen.
-  // aria-expanded sagt Screenreadern, ob die Karte aufgeklappt ist.
-  const header = make('button', 'card-header');
-  header.type = 'button';
-  header.setAttribute('aria-expanded', String(isExpanded));
-
-  const nameRow = make('div', 'card-name-row');
-  const badge = make('span', 'owned-badge');
-  updateOwnedBadge(badge, countOwned(printings, quantities));
-  nameRow.append(make('span', 'card-name', card.name), badge);
-
-  // Zweite Zeile: Typ · Seltenheit · Element(e) · Kosten (nur was vorhanden ist)
-  const details = make('div', 'card-details', [
-    card.type,
-    card.rarity,
-    card.elements.map(elementLabel).join(', '),
-    card.cost !== null ? `Kosten ${card.cost}` : null,
-  ].filter(Boolean).join(' · '));
-
-  const setLine = make('div', 'card-sets', sets.map((set) => set.name).join(', '));
-
-  header.append(nameRow, details, setLine);
-  header.addEventListener('click', () => {
-    expandedCardId = isExpanded ? null : card.id;
-    render();
-  });
-
-  item.append(header);
-  if (isExpanded) {
-    item.append(renderPrintings(entry, badge));
-  }
-  return item;
-}
-
-// Liste der Drucke einer Karte mit +/- Buttons.
-// badge = Besitz-Anzeige im Kartenkopf, wird nach jeder Änderung aktualisiert.
-function renderPrintings(entry, badge) {
-  const container = make('div', 'printing-panel');
-  const list = make('ul', 'printing-list');
-  // role="alert": Fehlermeldungen werden von Screenreadern sofort vorgelesen
-  const errorEl = make('p', 'error');
-  errorEl.setAttribute('role', 'alert');
-
-  for (const printing of entry.printings) {
-    const row = make('li', 'printing-row');
-
-    // Variante (z. B. "blue" bei der Spielmarke Frog) nur anzeigen, wenn vorhanden
-    const label = [printing.set_name, printing.finish, printing.variant].filter(Boolean).join(' · ');
-    const info = make('div', 'printing-info');
-    info.append(
-      make('div', 'printing-title', label),
-      make('div', 'printing-sub', [productLabel(printing.product), printing.artist].filter(Boolean).join(' · '))
-    );
-
-    const minus = make('button', 'qty-button', '−');
-    const qty = make('span', 'qty');
-    const plus = make('button', 'qty-button', '+');
-    minus.type = plus.type = 'button';
-    minus.setAttribute('aria-label', `Eins weniger: ${label}`);
-    plus.setAttribute('aria-label', `Eins mehr: ${label}`);
-
-    const showQuantity = (q) => {
-      qty.textContent = q;
-      minus.disabled = q === 0;
-    };
-    showQuantity(quantities.get(printing.id) ?? 0);
-
-    // Speichert die Änderung und aktualisiert danach nur die betroffenen Anzeigen
-    // (kein Neuaufbau der ganzen Liste → Scrollposition bleibt, schnelles Tippen klappt).
-    const change = async (delta) => {
-      try {
-        const newQuantity = await changeQuantity(printing.id, delta);
-        if (newQuantity === 0) {
-          quantities.delete(printing.id);
-        } else {
-          quantities.set(printing.id, newQuantity);
-        }
-        showQuantity(newQuantity);
-        updateOwnedBadge(badge, countOwned(entry.printings, quantities));
-        errorEl.textContent = '';
-        // Signal an andere Ansichten (z. B. "Meine Sammlung" in Schritt 6)
-        window.dispatchEvent(new CustomEvent('collection-changed'));
-      } catch (error) {
-        console.error('Sammlung konnte nicht geändert werden:', error);
-        errorEl.textContent = `Speichern fehlgeschlagen: ${error.message}`;
-      }
-    };
-    minus.addEventListener('click', () => change(-1));
-    plus.addEventListener('click', () => change(+1));
-
-    const controls = make('div', 'qty-controls');
-    controls.append(minus, qty, plus);
-    row.append(info, controls);
-    list.append(row);
-  }
-
-  container.append(list, errorEl);
-  return container;
 }
 
 // ===== Zustände =====
@@ -245,7 +140,15 @@ function showEmptyState() {
   status.replaceChildren('Noch keine Kartendaten vorhanden. Lade sie in den ', link, '.');
 }
 
-// ===== Start =====
+// ===== Start und Anzeigen =====
+
+// Wird von app.js aufgerufen, wenn die Ansicht sichtbar wird.
+export function showSearchView() {
+  // Nur neu laden, wenn sich die Sammlung anderswo geändert hat
+  if (collectionDirty && entries.length > 0) {
+    reloadQuantities();
+  }
+}
 
 export function initSearchView() {
   // Bei jeder Änderung an Suchfeld oder Filtern: wieder bei den ersten 100 Treffern anfangen
@@ -265,6 +168,11 @@ export function initSearchView() {
 
   // Signal aus den Einstellungen: Kartendaten wurden neu importiert
   window.addEventListener('carddata-changed', loadData);
+
+  // Signal: Sammlung wurde geändert. Eigene Änderungen sind schon angezeigt.
+  window.addEventListener('collection-changed', (event) => {
+    if (event.detail?.source !== 'search') collectionDirty = true;
+  });
 
   loadData();
 }

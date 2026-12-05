@@ -1,12 +1,18 @@
 // app.js – Startpunkt der App.
-// Aufgabe in diesem Schritt: zwischen den Ansichten umschalten.
-// Die gewählte Ansicht steht im Hash der Adresse (z. B. index.html#sammlung).
-// Vorteil: Die Zurück-Taste von Android springt zur vorherigen Ansicht.
+// Schaltet zwischen den Ansichten um. Die gewählte Ansicht steht im Hash der Adresse
+// (z. B. index.html#sammlung). Vorteil: Die Zurück-Taste von Android springt zur vorherigen Ansicht.
 
-import { initSearchView } from './views/searchView.js';
+import { initSearchView, showSearchView } from './views/searchView.js';
+import { initCollectionView, showCollectionView } from './views/collectionView.js';
 import { initSettingsView } from './views/settingsView.js';
 
 const DEFAULT_VIEW = 'suche';
+
+// Was beim Sichtbarwerden einer Ansicht passieren soll (z. B. geänderte Daten nachladen)
+const onShow = {
+  suche: showSearchView,
+  sammlung: showCollectionView,
+};
 
 // Zeigt die Ansicht mit dem Namen viewName und blendet alle anderen aus.
 function showView(viewName) {
@@ -34,6 +40,8 @@ function showView(viewName) {
       link.removeAttribute('aria-current');
     }
   });
+
+  onShow[viewName]?.();
 }
 
 // Liest den Hash aus der Adresse ("#sammlung" → "sammlung")
@@ -46,5 +54,6 @@ window.addEventListener('hashchange', () => showView(currentViewFromHash()));
 
 // Beim Start: Ansichten vorbereiten und die passende anzeigen
 initSearchView();
+initCollectionView();
 initSettingsView();
 showView(currentViewFromHash());

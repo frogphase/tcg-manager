@@ -30,13 +30,23 @@
         </div>
       </div>
 
-      <p id="search-status" role="status">Wird geladen …</p>
+      <p id="search-status" class="list-status" role="status">Wird geladen …</p>
       <ul id="search-results" class="card-list"></ul>
       <button type="button" id="search-more" class="button button-secondary" hidden>Weitere anzeigen</button>
     </section>
 
     <section id="view-sammlung" data-title="Meine Sammlung" hidden>
-      <p class="placeholder">Hier kommt deine Sammlung hin.</p>
+      <p id="collection-summary" class="summary"></p>
+      <p id="collection-warning" class="error" role="alert" hidden></p>
+
+      <div class="search-controls">
+        <input type="search" id="collection-query" placeholder="In meiner Sammlung suchen …"
+               aria-label="In meiner Sammlung suchen" autocomplete="off" enterkeyhint="search">
+      </div>
+
+      <p id="collection-status" class="list-status" role="status"></p>
+      <ul id="collection-results" class="card-list"></ul>
+      <button type="button" id="collection-more" class="button button-secondary" hidden>Weitere anzeigen</button>
     </section>
 
     <section id="view-einstellungen" data-title="Einstellungen" hidden>
