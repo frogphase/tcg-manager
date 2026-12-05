@@ -7,6 +7,7 @@
   --text-muted: #a69f94;
   --accent: #d9a441;
   --border: #3d3933;
+  --error: #ef7a6d;
 
   --touch: 48px;       /* Mindesthöhe für Touch-Flächen (Android-Empfehlung) */
   --nav-height: 60px;
@@ -50,6 +51,29 @@ main {
 
 .placeholder {
   color: var(--text-muted);
+}
+
+/* Kasten für einen Bereich, z. B. "Kartendaten" in den Einstellungen */
+.panel {
+  margin-bottom: var(--gap);
+  padding: var(--gap);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.panel h2 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+
+.panel p {
+  margin: 0;
+}
+
+/* Fehlermeldungen sichtbar machen */
+.error {
+  color: var(--error);
 }
 
 .disclaimer {

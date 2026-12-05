@@ -3,6 +3,8 @@
 // Die gewählte Ansicht steht im Hash der Adresse (z. B. index.html#sammlung).
 // Vorteil: Die Zurück-Taste von Android springt zur vorherigen Ansicht.
 
+import { initSettingsView } from './views/settingsView.js';
+
 const DEFAULT_VIEW = 'suche';
 
 // Zeigt die Ansicht mit dem Namen viewName und blendet alle anderen aus.
@@ -41,5 +43,6 @@ function currentViewFromHash() {
 // Bei jedem Wechsel des Hashes (Klick auf Navigation oder Zurück-Taste) neu anzeigen
 window.addEventListener('hashchange', () => showView(currentViewFromHash()));
 
-// Beim Start die passende Ansicht zeigen
+// Beim Start: Ansichten vorbereiten und die passende anzeigen
+initSettingsView();
 showView(currentViewFromHash());

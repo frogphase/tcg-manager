@@ -1,0 +1,125 @@
+// storage.js – der EINZIGE Ort, der weiß, wo und wie Daten gespeichert werden.
+// Der Rest der App ruft nur die exportierten Funktionen auf.
+// In Phase 2 wird diese Datei auf Supabase umgestellt, der Rest bleibt gleich.
+//
+// Speicherort in Phase 1: IndexedDB (Datenbank im Browser), über die Hilfsbibliothek idb.
+
+import { openDB } from './vendor/idb.js';
+
+const DB_NAME = 'sorcery-manager';
+// Bei jeder Änderung am Aufbau der Datenbank (neuer Store, neuer Index) wird die Version erhöht
+// und unten in upgrade() ein neuer Block "if (oldVersion < X)" ergänzt.
+const DB_VERSION = 1;
+
+// Die geöffnete Datenbank merken, damit sie nur einmal geöffnet wird.
+let dbPromise = null;
+
+function getDB() {
+  if (!dbPromise) {
+    dbPromise = openDB(DB_NAME, DB_VERSION, {
+      // upgrade() läuft nur, wenn die Datenbank neu angelegt wird oder DB_VERSION gestiegen ist.
+      upgrade(db, oldVersion) {
+        if (oldVersion < 1) {
+          // Alle Karten mit ihren Spielwerten. Schlüssel = ID aus der API.
+          db.createObjectStore('cards', { keyPath: 'id' });
+
+          // Jeder einzelne Druck einer Karte. Index card_id = "alle Drucke von Karte X".
+          const printings = db.createObjectStore('printings', { keyPath: 'id' });
+          printings.createIndex('card_id', 'card_id');
+
+          // Was ich besitze. Schlüssel = eigene UUID.
+          const collection = db.createObjectStore('collection', { keyPath: 'id' });
+          collection.createIndex('printing_id', 'printing_id');
+          collection.createIndex('user_id', 'user_id');
+
+          // Verwaltungsinfos als Schlüssel-Wert-Paare, z. B. "cardsImportedAt" → Datum.
+          // Ohne keyPath: Der Schlüssel wird beim Speichern separat angegeben.
+          db.createObjectStore('meta');
+        }
+      },
+    }).catch((error) => {
+      // Beim nächsten Aufruf neu versuchen, statt den Fehler für immer zu merken.
+      dbPromise = null;
+      throw error;
+    });
+  }
+  return dbPromise;
+}
+
+// ===== Kartendaten =====
+
+// Ersetzt ALLE Karten und Drucke durch die übergebenen Listen.
+// Die Sammlung wird dabei nicht angefasst.
+// Läuft in einer Transaktion: Entweder klappt alles, oder es bleiben die alten Daten.
+export async function saveCardData(cards, printings) {
+  const db = await getDB();
+  const tx = db.transaction(['cards', 'printings', 'meta'], 'readwrite');
+  const cardStore = tx.objectStore('cards');
+  const printingStore = tx.objectStore('printings');
+
+  // Alle Schreibvorgänge starten, ohne jeden einzeln abzuwarten (das wäre langsam).
+  // Promise.all wartet am Ende auf alle zusammen und auf tx.done (= Transaktion abgeschlossen).
+  const operations = [];
+  try {
+    operations.push(cardStore.clear(), printingStore.clear());
+    cards.forEach((card) => operations.push(cardStore.put(card)));
+    printings.forEach((printing) => operations.push(printingStore.put(printing)));
+    operations.push(tx.objectStore('meta').put(new Date().toISOString(), 'cardsImportedAt'));
+  } catch (error) {
+    // Manche Fehler (z. B. Datensatz ohne id) wirft put() sofort beim Aufruf.
+    // Dann bricht die Transaktion NICHT von selbst ab – die bereits gestarteten
+    // clear()-Aufrufe würden sonst gespeichert. Deshalb hier selbst abbrechen.
+    tx.abort();
+    // Die abgebrochenen Vorgänge "abholen", damit keine unbehandelten Fehler in der Konsole landen.
+    Promise.allSettled([...operations, tx.done]);
+    throw error;
+  }
+
+  // Scheitert ein Vorgang später (asynchron), bricht die Transaktion von selbst ab.
+  await Promise.all([...operations, tx.done]);
+}
+
+export async function getAllCards() {
+  const db = await getDB();
+  return db.getAll('cards');
+}
+
+export async function getAllPrintings() {
+  const db = await getDB();
+  return db.getAll('printings');
+}
+
+// Anzahl gespeicherter Karten und Drucke, z. B. für die Anzeige in den Einstellungen.
+export async function countCardData() {
+  const db = await getDB();
+  const [cards, printings] = await Promise.all([db.count('cards'), db.count('printings')]);
+  return { cards, printings };
+}
+
+// ===== Verwaltungsinfos =====
+
+// Liefert undefined, wenn es den Eintrag noch nicht gibt.
+export async function getMeta(key) {
+  const db = await getDB();
+  return db.get('meta', key);
+}
+
+export async function setMeta(key, value) {
+  const db = await getDB();
+  await db.put('meta', value, key);
+}
+
+// ===== Dauerhafter Speicher =====
+
+// Bittet den Browser, die Daten nicht bei Speichermangel zu löschen.
+// Chrome entscheidet selbst (ohne Nachfrage), bei installierten Apps meist mit "ja".
+// Liefert true, wenn der Speicher dauerhaft ist.
+export async function requestPersistentStorage() {
+  if (!navigator.storage || !navigator.storage.persist) {
+    return false; // Browser unterstützt das nicht
+  }
+  if (await navigator.storage.persisted()) {
+    return true; // war schon dauerhaft
+  }
+  return navigator.storage.persist();
+}
