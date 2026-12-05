@@ -55,7 +55,7 @@
         <p id="card-data-status">Wird geladen …</p>
         <button type="button" id="import-button" class="button">Kartendaten laden</button>
         <!-- role="status": Screenreader lesen Änderungen hier automatisch vor -->
-        <p id="import-message" role="status"></p>
+        <p id="import-message" class="message" role="status"></p>
       </div>
 
       <div class="panel">
@@ -63,7 +63,16 @@
         <p id="storage-status">Wird geprüft …</p>
       </div>
 
-      <p class="placeholder">Hier kommt später noch Export/Import der Sammlung hin.</p>
+      <div class="panel">
+        <h2>Sammlung sichern</h2>
+        <p>Speichert deine Sammlung als JSON-Datei. Mach das regelmäßig – das ist dein Backup.</p>
+        <p id="last-export" class="hint"></p>
+        <button type="button" id="export-button" class="button">Sammlung exportieren</button>
+        <button type="button" id="import-backup-button" class="button button-secondary">Sammlung importieren</button>
+        <!-- Unsichtbares Datei-Feld, wird über den Import-Button geöffnet -->
+        <input type="file" id="import-file" accept=".json,application/json" hidden>
+        <p id="backup-message" class="message" role="status"></p>
+      </div>
 
       <!-- Pflichthinweis laut Community-Use-Policy von Erik's Curiosa -->
       <p class="disclaimer">

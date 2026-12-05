@@ -112,12 +112,19 @@ main {
 }
 
 /* Meldung unter einem Button; leer = unsichtbar, damit kein Leerraum entsteht */
-#import-message {
+.panel .message {
   margin-top: 8px;
 }
 
-#import-message:empty {
+.message:empty {
   display: none;
+}
+
+/* Kleiner grauer Zusatztext, z. B. "Letztes Backup: …" */
+.panel .hint {
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: 0.85rem;
 }
 
 .success {

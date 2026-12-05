@@ -3,14 +3,39 @@
 
 import { countCardData, getMeta, requestPersistentStorage } from '../storage.js';
 import { importCardData } from '../cardImport.js';
+import { exportCollection, prepareImport, applyImport } from '../backup.js';
+
+const el = (id) => document.getElementById(id);
 
 // Zahlen mit Tausenderpunkt anzeigen (1169 → "1.169")
 const formatNumber = (n) => n.toLocaleString('de-DE');
+const formatDate = (iso) => new Date(iso).toLocaleString('de-DE');
+// "1 Exemplar" / "3 Exemplare"; nach "mit" braucht es den Dativ: "mit 3 Exemplaren"
+const copiesText = (n) => `${formatNumber(n)} ${n === 1 ? 'Exemplar' : 'Exemplare'}`;
+const copiesTextDative = (n) => `${formatNumber(n)} ${n === 1 ? 'Exemplar' : 'Exemplaren'}`;
+
+// Meldung unter einem Button anzeigen. type: '' | 'success' | 'error'
+function showMessage(element, text, type = '') {
+  element.className = `message ${type}`.trim();
+  element.textContent = text;
+}
+
+// Button während einer Aktion sperren und beschriften; liefert eine Funktion zum Zurücksetzen.
+function lockButton(button, busyLabel) {
+  const originalLabel = button.textContent;
+  button.disabled = true;
+  button.textContent = busyLabel;
+  return () => {
+    button.disabled = false;
+    button.textContent = originalLabel;
+  };
+}
+
+// ===== Kartendaten =====
 
 // Zeigt an, wie viele Kartendaten gespeichert sind und wann sie geladen wurden.
-// Exportiert, damit sie nach einem Import (Schritt 3) erneut aufgerufen werden kann.
 export async function refreshCardDataStatus() {
-  const statusEl = document.getElementById('card-data-status');
+  const statusEl = el('card-data-status');
   statusEl.classList.remove('error');
   statusEl.textContent = 'Wird geladen …';
 
@@ -18,16 +43,12 @@ export async function refreshCardDataStatus() {
     const counts = await countCardData();
     const importedAt = await getMeta('cardsImportedAt');
 
-    const dateText = importedAt
-      ? `Stand: ${new Date(importedAt).toLocaleString('de-DE')}`
-      : 'Noch keine Kartendaten geladen.';
-
+    const dateText = importedAt ? `Stand: ${formatDate(importedAt)}` : 'Noch keine Kartendaten geladen.';
     statusEl.textContent =
       `${formatNumber(counts.cards)} Karten, ${formatNumber(counts.printings)} Drucke. ${dateText}`;
 
     // Beschriftung passend zum Zustand: erstes Laden oder Aktualisieren
-    document.getElementById('import-button').textContent =
-      counts.cards > 0 ? 'Kartendaten aktualisieren' : 'Kartendaten laden';
+    el('import-button').textContent = counts.cards > 0 ? 'Kartendaten aktualisieren' : 'Kartendaten laden';
   } catch (error) {
     // Keine stillen Fehler: Meldung sichtbar anzeigen und in der Konsole protokollieren
     console.error('Kartendaten-Status konnte nicht gelesen werden:', error);
@@ -36,9 +57,148 @@ export async function refreshCardDataStatus() {
   }
 }
 
+// Klick auf "Kartendaten laden": Import starten und Ergebnis anzeigen.
+async function handleCardImportClick() {
+  const messageEl = el('import-message');
+  // Ladezustand: Button sperren, damit ein Doppeltipp keine zweite Anfrage auslöst
+  const unlock = lockButton(el('import-button'), 'Lade Kartendaten …');
+  showMessage(messageEl, '');
+
+  try {
+    const result = await importCardData();
+
+    let text = `Fertig: ${formatNumber(result.cardCount)} Karten und ` +
+      `${formatNumber(result.printingCount)} Drucke gespeichert.`;
+    if (result.skipped > 0) {
+      text += ` ${formatNumber(result.skipped)} fehlerhafte Einträge wurden übersprungen.`;
+    }
+    showMessage(messageEl, text, 'success');
+
+    // Signal an andere Ansichten (z. B. Suche): Kartendaten haben sich geändert
+    window.dispatchEvent(new CustomEvent('carddata-changed'));
+  } catch (error) {
+    console.error('Import der Kartendaten fehlgeschlagen:', error);
+    showMessage(messageEl, `${error.message} Deine bisherigen Kartendaten sind unverändert.`, 'error');
+  } finally {
+    // finally läuft immer, egal ob Erfolg oder Fehler
+    unlock();
+    refreshCardDataStatus(); // setzt auch die Button-Beschriftung neu
+  }
+}
+
+// ===== Sammlung sichern (Export/Import) =====
+
+async function showLastExport() {
+  try {
+    const lastExportAt = await getMeta('lastExportAt');
+    el('last-export').textContent = lastExportAt
+      ? `Letztes Backup: ${formatDate(lastExportAt)}`
+      : 'Noch kein Backup erstellt.';
+  } catch (error) {
+    console.error('Datum des letzten Backups nicht lesbar:', error);
+    el('last-export').textContent = '';
+  }
+}
+
+// Bietet einen Text als Datei zum Herunterladen an.
+// Trick: unsichtbaren Link mit "download"-Attribut erzeugen und anklicken.
+function downloadFile(text, filename) {
+  const blob = new Blob([text], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  // Die temporäre Adresse etwas später freigeben, damit der Download sicher startet
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+async function handleExportClick() {
+  const messageEl = el('backup-message');
+  const unlock = lockButton(el('export-button'), 'Exportiere …');
+  showMessage(messageEl, '');
+
+  try {
+    const result = await exportCollection();
+    downloadFile(result.text, result.filename);
+    showMessage(messageEl,
+      `Backup erstellt: ${result.filename} (${copiesText(result.copies)}). ` +
+      'Am Handy findest du die Datei im Download-Ordner.', 'success');
+    showLastExport();
+  } catch (error) {
+    console.error('Export fehlgeschlagen:', error);
+    showMessage(messageEl, `Export fehlgeschlagen: ${error.message}`, 'error');
+  } finally {
+    unlock();
+  }
+}
+
+// Baut den Text für die Rückfrage vor dem Import.
+function buildConfirmText(preview) {
+  const from = preview.exportedAt ? ` vom ${formatDate(preview.exportedAt)}` : '';
+  const lines = [
+    `Backup${from} mit ${copiesTextDative(preview.copies)} laden?`,
+    '',
+    `Deine aktuelle Sammlung (${copiesText(preview.currentCopies)}) wird dabei ERSETZT.`,
+  ];
+  if (preview.entries.length === 0) {
+    lines.push('', 'Achtung: Das Backup ist leer. Deine Sammlung ist danach leer.');
+  }
+  if (preview.invalidCount > 0) {
+    lines.push('', `${formatNumber(preview.invalidCount)} fehlerhafte Einträge werden übersprungen.`);
+  }
+  if (preview.unknownCount > 0) {
+    lines.push('', `${formatNumber(preview.unknownCount)} Einträge gehören zu Drucken, die in deinen ` +
+      'Kartendaten fehlen. Sie werden trotzdem übernommen.');
+  }
+  return lines.join('\n');
+}
+
+// Eine Datei wurde ausgewählt: prüfen, nachfragen, importieren.
+async function handleFileSelected(event) {
+  const input = event.target;
+  const file = input.files[0];
+  // Feld zurücksetzen, damit dieselbe Datei später erneut gewählt werden kann
+  input.value = '';
+  if (!file) return;
+
+  const messageEl = el('backup-message');
+  const unlock = lockButton(el('import-backup-button'), 'Prüfe Datei …');
+  showMessage(messageEl, '');
+
+  try {
+    const preview = await prepareImport(file);
+
+    // Datei hatte Einträge, aber keiner war brauchbar → nicht die Sammlung leeren
+    if (preview.entries.length === 0 && preview.invalidCount > 0) {
+      throw new Error('Die Datei enthält keinen gültigen Eintrag.');
+    }
+
+    // confirm() = eingebautes Ja/Nein-Fenster des Browsers
+    if (!window.confirm(buildConfirmText(preview))) {
+      showMessage(messageEl, 'Import abgebrochen. Deine Sammlung ist unverändert.');
+      return;
+    }
+
+    await applyImport(preview);
+    showMessage(messageEl, `Import fertig: ${copiesText(preview.copies)} geladen.`, 'success');
+    // Signal an andere Ansichten: Sammlung hat sich geändert
+    window.dispatchEvent(new CustomEvent('collection-changed', { detail: { source: 'backup' } }));
+  } catch (error) {
+    console.error('Import der Sammlung fehlgeschlagen:', error);
+    showMessage(messageEl, `${error.message} Deine Sammlung ist unverändert.`, 'error');
+  } finally {
+    unlock();
+  }
+}
+
+// ===== Dauerhafter Speicher =====
+
 // Fragt nach dauerhaftem Speicher und zeigt das Ergebnis an.
 async function showStorageStatus() {
-  const statusEl = document.getElementById('storage-status');
+  const statusEl = el('storage-status');
   try {
     const persistent = await requestPersistentStorage();
     statusEl.textContent = persistent
@@ -52,46 +212,17 @@ async function showStorageStatus() {
   }
 }
 
-// Klick auf "Kartendaten laden": Import starten und Ergebnis anzeigen.
-async function handleImportClick() {
-  const button = document.getElementById('import-button');
-  const messageEl = document.getElementById('import-message');
-
-  // Ladezustand: Button sperren, damit ein Doppeltipp keine zweite Anfrage auslöst
-  const originalLabel = button.textContent;
-  button.disabled = true;
-  button.textContent = 'Lade Kartendaten …';
-  messageEl.className = '';
-  messageEl.textContent = '';
-
-  try {
-    const result = await importCardData();
-
-    let text = `Fertig: ${formatNumber(result.cardCount)} Karten und ` +
-      `${formatNumber(result.printingCount)} Drucke gespeichert.`;
-    if (result.skipped > 0) {
-      text += ` ${formatNumber(result.skipped)} fehlerhafte Einträge wurden übersprungen.`;
-    }
-    messageEl.className = 'success';
-    messageEl.textContent = text;
-
-    // Signal an andere Ansichten (z. B. Suche): Kartendaten haben sich geändert
-    window.dispatchEvent(new CustomEvent('carddata-changed'));
-  } catch (error) {
-    console.error('Import der Kartendaten fehlgeschlagen:', error);
-    messageEl.className = 'error';
-    messageEl.textContent = `${error.message} Deine bisherigen Kartendaten sind unverändert.`;
-  } finally {
-    // finally läuft immer, egal ob Erfolg oder Fehler
-    button.disabled = false;
-    button.textContent = originalLabel;
-    refreshCardDataStatus(); // setzt auch die Button-Beschriftung neu
-  }
-}
+// ===== Start =====
 
 // Wird einmal beim Start der App aufgerufen.
 export function initSettingsView() {
-  document.getElementById('import-button').addEventListener('click', handleImportClick);
+  el('import-button').addEventListener('click', handleCardImportClick);
+  el('export-button').addEventListener('click', handleExportClick);
+  // Der sichtbare Button öffnet das unsichtbare Datei-Feld
+  el('import-backup-button').addEventListener('click', () => el('import-file').click());
+  el('import-file').addEventListener('change', handleFileSelected);
+
   refreshCardDataStatus();
+  showLastExport();
   showStorageStatus();
 }

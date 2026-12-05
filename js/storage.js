@@ -161,6 +161,31 @@ export async function changeQuantity(printingId, delta) {
   }
 }
 
+// Ersetzt die komplette Sammlung des Nutzers durch die übergebenen Einträge (z. B. beim Backup-Import).
+// Die Einträge müssen fertig sein (id, printing_id, quantity usw.); user_id wird hier gesetzt.
+// Läuft in einer Transaktion: Entweder klappt alles, oder die alte Sammlung bleibt erhalten.
+export async function replaceCollection(entries) {
+  const db = await getDB();
+  const tx = db.transaction('collection', 'readwrite');
+  const store = tx.store;
+
+  const operations = [];
+  try {
+    // Nur die Einträge dieses Nutzers löschen (in Phase 2 kann es mehrere geben)
+    const oldKeys = await store.index('user_id').getAllKeys(LOCAL_USER_ID);
+    oldKeys.forEach((key) => operations.push(store.delete(key)));
+    // add() statt put(): Eine doppelte ID wäre ein Fehler und bricht alles ab
+    entries.forEach((entry) => operations.push(store.add({ ...entry, user_id: LOCAL_USER_ID })));
+  } catch (error) {
+    // Sofort geworfene Fehler brechen die Transaktion nicht von selbst ab (siehe saveCardData)
+    try { tx.abort(); } catch { /* war schon beendet */ }
+    Promise.allSettled([...operations, tx.done]);
+    throw error;
+  }
+
+  await Promise.all([...operations, tx.done]);
+}
+
 // ===== Verwaltungsinfos =====
 
 // Liefert undefined, wenn es den Eintrag noch nicht gibt.
