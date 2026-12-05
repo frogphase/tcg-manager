@@ -101,6 +101,7 @@ JavaScript als ES-Module (`import`/`export`), ohne Build-Tool.
 - Liefern wir zusätzlich eine Kopie der Kartendaten (`data/cards.json`) mit, damit auch der allererste Start offline klappt?
 
 ## Arbeitsweise
+- **Neue Dateien der App (JS, CSS, Icons) in `sw.js` in die Liste `APP_FILES` eintragen**, sonst fehlen sie offline. Umgekehrt: Gelöschte Dateien dort entfernen, sonst schlägt die Installation des Service Workers fehl.
 - Nach jedem funktionierenden Schritt einen Git-Commit mit verständlicher Nachricht vorschlagen.
 - Bei Fehlern zuerst die Ursache erklären, dann beheben.
 - Code kommentieren, wo er nicht selbsterklärend ist (auf Deutsch).

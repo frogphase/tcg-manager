@@ -204,7 +204,7 @@ async function showStorageStatus() {
     statusEl.textContent = persistent
       ? 'Dauerhaft: Der Browser löscht die Daten nicht bei Speichermangel.'
       : 'Nicht dauerhaft: Der Browser darf die Daten bei Speichermangel löschen. ' +
-        'Installiere die App (kommt in Schritt 8) und mach regelmäßig ein Backup.';
+        'Installiere die App (Browser-Menü → „App installieren“) und mach regelmäßig ein Backup.';
   } catch (error) {
     console.error('Speicherstatus konnte nicht abgefragt werden:', error);
     statusEl.classList.add('error');
@@ -212,10 +212,27 @@ async function showStorageStatus() {
   }
 }
 
+// ===== Offline-Modus =====
+
+// Zeigt, ob der Service Worker angemeldet werden konnte.
+async function showOfflineStatus(serviceWorkerReady) {
+  const statusEl = el('offline-status');
+  try {
+    await serviceWorkerReady;
+    statusEl.classList.remove('error');
+    statusEl.textContent = 'Offline-Modus aktiv: Die App funktioniert auch ohne Internet.';
+  } catch (error) {
+    console.error('Service Worker konnte nicht angemeldet werden:', error);
+    statusEl.classList.add('error');
+    statusEl.textContent = `Offline-Modus nicht verfügbar: ${error.message}`;
+  }
+}
+
 // ===== Start =====
 
 // Wird einmal beim Start der App aufgerufen.
-export function initSettingsView() {
+// serviceWorkerReady = Promise aus registerServiceWorker() (pwa.js)
+export function initSettingsView(serviceWorkerReady) {
   el('import-button').addEventListener('click', handleCardImportClick);
   el('export-button').addEventListener('click', handleExportClick);
   // Der sichtbare Button öffnet das unsichtbare Datei-Feld
@@ -225,4 +242,5 @@ export function initSettingsView() {
   refreshCardDataStatus();
   showLastExport();
   showStorageStatus();
+  showOfflineStatus(serviceWorkerReady);
 }

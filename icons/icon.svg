@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- App-Icon: zwei Karten mit Stern. Farben wie die CSS-Variablen in css/style.css
+       (Hintergrund, Fläche, Akzent, grauer Text). Achtung: In XML-Kommentaren ist ein doppelter Bindestrich verboten. -->
+  <rect width="512" height="512" rx="96" fill="#1c1a17"/>
+  <!-- hintere Karte, leicht nach links gedreht -->
+  <rect x="150" y="110" width="200" height="280" rx="20" fill="#2a2723" stroke="#a69f94" stroke-width="12"
+        transform="rotate(-12 256 256)"/>
+  <!-- vordere Karte, leicht nach rechts gedreht, mit vierzackigem Stern in der Mitte -->
+  <g transform="rotate(8 256 256)">
+    <rect x="166" y="122" width="200" height="280" rx="20" fill="#2a2723" stroke="#d9a441" stroke-width="14"/>
+    <path d="M266 180 L285 243 L348 262 L285 281 L266 344 L247 281 L184 262 L247 243 Z" fill="#d9a441"/>
+  </g>
+</svg>

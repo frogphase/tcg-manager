@@ -5,6 +5,7 @@
 import { initSearchView, showSearchView } from './views/searchView.js';
 import { initCollectionView, showCollectionView } from './views/collectionView.js';
 import { initSettingsView } from './views/settingsView.js';
+import { registerServiceWorker } from './pwa.js';
 
 const DEFAULT_VIEW = 'suche';
 
@@ -52,8 +53,10 @@ function currentViewFromHash() {
 // Bei jedem Wechsel des Hashes (Klick auf Navigation oder Zurück-Taste) neu anzeigen
 window.addEventListener('hashchange', () => showView(currentViewFromHash()));
 
-// Beim Start: Ansichten vorbereiten und die passende anzeigen
+// Beim Start: Offline-Modus anmelden, Ansichten vorbereiten und die passende anzeigen.
+// Das Ergebnis der Anmeldung zeigt die Einstellungsansicht an.
+const serviceWorkerReady = registerServiceWorker();
 initSearchView();
 initCollectionView();
-initSettingsView();
+initSettingsView(serviceWorkerReady);
 showView(currentViewFromHash());

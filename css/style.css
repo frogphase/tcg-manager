@@ -135,7 +135,8 @@ main {
    .list-status (weiter unten) würde die Farbe sonst überschreiben. .list-status.error nennt
    zwei Klassen, ist damit "spezifischer" als .list-status allein und gewinnt. */
 .error,
-.list-status.error {
+.list-status.error,
+.panel .hint.error {
   color: var(--error);
 }
 

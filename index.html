@@ -7,6 +7,10 @@
   <!-- Farbe der Android-Statusleiste -->
   <meta name="theme-color" content="#1c1a17">
   <title>Sorcery Collection Manager</title>
+  <!-- PWA-Steckbrief: Name, Icons, Farben → macht die App installierbar -->
+  <link rel="manifest" href="manifest.json">
+  <!-- Symbol im Browser-Tab (SVG bleibt in jeder Größe scharf) -->
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/style.css">
   <!-- type="module" erlaubt import/export zwischen JS-Dateien -->
   <script type="module" src="js/app.js"></script>
@@ -61,6 +65,7 @@
       <div class="panel">
         <h2>Speicher</h2>
         <p id="storage-status">Wird geprüft …</p>
+        <p id="offline-status" class="hint">Offline-Modus wird geprüft …</p>
       </div>
 
       <div class="panel">
