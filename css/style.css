@@ -677,6 +677,29 @@ main {
   cursor: pointer;
 }
 
+/* "Deckliste kopieren": Abstand nach unten zur Kartenliste */
+#deck-copy-button {
+  margin-top: 0;
+}
+
+#deck-copy-message {
+  margin: 8px 0 0;
+  font-size: 0.9rem;
+}
+
+/* Liste zum Kopieren per Hand (nur wenn die Zwischenablage nicht geht) */
+.copy-fallback {
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 14px;
+}
+
 /* Zwei Filter nebeneinander (statt drei) */
 .filter-row-2 {
   grid-template-columns: repeat(2, 1fr);

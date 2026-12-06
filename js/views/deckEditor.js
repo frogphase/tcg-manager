@@ -10,11 +10,11 @@
 import { filterEntries, getFilterOptions } from '../logic/filter.js';
 import {
   groupDeckCards, changeDeckCard, moveDeckCard, moveTarget, canAddCopy, copyLimit,
-  copiesInDeck, defaultSection, missingCards, SECTION_LABELS,
+  copiesInDeck, defaultSection, missingCards, deckListText, SECTION_LABELS,
 } from '../logic/decks.js';
 import { compareText } from '../logic/sort.js';
 import { make, cardDetailsText, elementLabel } from './cardList.js';
-import { fillSelect } from './ui.js';
+import { fillSelect, showMessage } from './ui.js';
 
 const ADD_PAGE_SIZE = 50;   // so viele Suchtreffer auf einmal
 
@@ -79,6 +79,8 @@ function render() {
 
 function renderCardsTab() {
   const status = el('deck-cards-status');
+  // Leeres Deck: nichts zu kopieren
+  el('deck-copy-button').hidden = state.deck.cards.length === 0;
   if (state.deck.cards.length === 0) {
     const button = make('button', 'link-button', 'Hinzufügen');
     button.type = 'button';
@@ -135,6 +137,43 @@ function renderDeckRow(row) {
   const item = make('li', 'deck-card-row');
   item.append(info, controls);
   return item;
+}
+
+// ===== Deckliste kopieren =====
+
+async function handleCopy() {
+  const messageEl = el('deck-copy-message');
+  const fallback = el('deck-copy-text');
+  fallback.hidden = true;
+
+  const result = deckListText(state.deck.cards, state.cardsById);
+  if (result.lineCount === 0) {
+    showMessage(messageEl, 'Im Deck sind keine bekannten Karten, die man kopieren könnte.', 'error');
+    return;
+  }
+
+  let summary = `${formatNumber(result.cardCount)} ${result.cardCount === 1 ? 'Karte' : 'Karten'} ` +
+    `in ${formatNumber(result.lineCount)} ${result.lineCount === 1 ? 'Zeile' : 'Zeilen'}`;
+  if (result.unknownCount > 0) {
+    summary += `; ${result.unknownCount} ${result.unknownCount === 1 ? 'unbekannte Karte' : 'unbekannte Karten'} nicht kopiert`;
+  }
+
+  try {
+    // Zwischenablage des Browsers; geht nur auf sicheren Seiten (https, localhost).
+    // Fehlt sie, wirft schon der Zugriff einen Fehler → landet im catch.
+    await navigator.clipboard.writeText(result.text);
+    showMessage(messageEl,
+      `Kopiert: ${summary}. Bei Sorcery Online unter „Import a deck“ einfügen.`, 'success');
+  } catch (error) {
+    // Notlösung: Liste anzeigen und markieren, dann per Hand kopieren
+    console.warn('Kopieren in die Zwischenablage nicht möglich:', error);
+    fallback.value = result.text;
+    fallback.hidden = false;
+    fallback.focus();
+    fallback.select();
+    showMessage(messageEl,
+      `Automatisches Kopieren ging nicht. Die Liste (${summary}) steht unten markiert – kopiere sie per Hand.`);
+  }
 }
 
 // ===== Reiter "Hinzufügen" =====
@@ -258,6 +297,9 @@ function renderMissingTab() {
 // Neues Deck geöffnet: zurück auf "Karten", Suche und Filter leeren
 export function resetEditor() {
   activeTab = 'cards';
+  showMessage(el('deck-copy-message'), '');
+  el('deck-copy-text').hidden = true;
+  el('deck-copy-text').value = '';
   addLimit = ADD_PAGE_SIZE;
   el('deck-add-query').value = '';
   el('deck-add-category').value = '';
@@ -273,6 +315,7 @@ export function setEditorState(newState) {
 
 export function initDeckEditor({ onCardsChange: callback }) {
   onCardsChange = callback;
+  el('deck-copy-button').addEventListener('click', handleCopy);
 
   for (const tab of document.querySelectorAll('#deck-content .tab')) {
     tab.addEventListener('click', () => showTab(tab.dataset.tab));

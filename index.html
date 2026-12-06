@@ -99,6 +99,12 @@
 
           <!-- Reiter "Karten": Inhalt des Decks nach Bereichen -->
           <div id="deck-panel-cards" role="tabpanel" aria-labelledby="deck-tab-cards">
+            <!-- Deckliste als Text in die Zwischenablage, z. B. für den Import bei Sorcery Online -->
+            <button type="button" id="deck-copy-button" class="button button-secondary">Deckliste kopieren</button>
+            <p id="deck-copy-message" class="message" role="status"></p>
+            <!-- Nur sichtbar, wenn automatisches Kopieren nicht geht: Liste zum Markieren -->
+            <textarea id="deck-copy-text" class="copy-fallback" rows="8" readonly hidden
+                      aria-label="Deckliste zum Kopieren"></textarea>
             <p id="deck-cards-status" class="list-status" role="status"></p>
             <div id="deck-sections"></div>
 

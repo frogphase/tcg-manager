@@ -264,3 +264,41 @@ export function groupDeckCards(cards, cardsById) {
     return { section, count: rows.reduce((sum, r) => sum + r.quantity, 0), rows };
   }).filter((group) => group.rows.length > 0);
 }
+
+// Überschriften der Bereiche in einer kopierten Deckliste (für den Import bei Sorcery Online).
+// Unsere "Collection" heißt dort "Sideboard". Steht hier an einer Stelle, falls sich
+// herausstellt, dass Sorcery Online andere Überschriften erwartet.
+export const EXPORT_SECTION_HEADERS = {
+  avatar: 'Avatar',
+  spellbook: 'Spellbook',
+  atlas: 'Atlas',
+  collection: 'Sideboard',
+};
+
+// Baut eine Deckliste als Text: pro Bereich eine Überschrift, dann eine Zeile
+// "Anzahl Kartenname" pro Karte (nach Namen sortiert), Bereiche durch Leerzeilen getrennt.
+// Karten, die in den Kartendaten fehlen, kommen nicht in die Liste (ihr Name ist unbekannt).
+// Liefert { text, cardCount, lineCount, unknownCount }.
+export function deckListText(cards, cardsById, headers = EXPORT_SECTION_HEADERS) {
+  const blocks = [];
+  let cardCount = 0;
+  let lineCount = 0;
+  let unknownCount = 0;
+
+  for (const group of groupDeckCards(cards, cardsById)) {
+    const lines = [];
+    for (const row of group.rows) {
+      if (!row.card) {
+        unknownCount++;
+        continue;
+      }
+      lines.push(`${row.quantity} ${row.card.name}`);
+      cardCount += row.quantity;
+    }
+    if (lines.length === 0) continue;
+    lineCount += lines.length;
+    blocks.push([headers[group.section], ...lines].join('\n'));
+  }
+
+  return { text: blocks.join('\n\n'), cardCount, lineCount, unknownCount };
+}
