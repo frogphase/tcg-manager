@@ -29,6 +29,7 @@ export const DECK_RULES = {
 
 // Grenzen für gespeicherte Daten (wie in der Online-Datenbank, supabase/002_decks.sql)
 export const MAX_DECK_NAME_LENGTH = 60;
+export const MAX_DECK_NOTE_LENGTH = 2000;
 export const MAX_DECK_ENTRIES = 300;
 export const MAX_CARD_QUANTITY_IN_DECK = 99;
 

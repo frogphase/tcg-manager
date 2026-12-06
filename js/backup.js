@@ -1,14 +1,22 @@
-// backup.js – Export und Import der Sammlung als JSON-Datei.
-// Die Datei ist Backup und Umzugsweg zugleich (später auch für den Upload zu Supabase).
+// backup.js – Export und Import von Sammlung und Decks als JSON-Datei.
+// Die Datei ist Backup und Umzugsweg zugleich.
 //
 // Ablauf Import: Datei lesen → parseBackup() prüft alles und liefert eine Vorschau →
-// die Ansicht fragt nach → applyImport() ersetzt die Sammlung.
+// die Ansicht fragt nach → applyImport() ersetzt Sammlung und Decks.
+//
+// Format-Versionen:
+//   1 = nur Sammlung
+//   2 = Sammlung und Decks (seit den Decks). Version-1-Dateien lassen sich weiter laden,
+//       sie ändern dann nur die Sammlung.
 
-import { getAllCards, getAllPrintings, getCollection, replaceCollection, setMeta } from './storage.js';
+import {
+  getAllCards, getAllPrintings, getCollection, getDecks, replaceCollection, setMeta,
+} from './storage.js';
 import { MAX_QUANTITY } from './logic/sync.js';
+import { normalizeDeckCards, MAX_DECK_NAME_LENGTH, MAX_DECK_NOTE_LENGTH } from './logic/decks.js';
 
 const APP_ID = 'sorcery-collection-manager';
-const FORMAT_VERSION = 1;
+const FORMAT_VERSION = 2;
 
 // Dieselben Grenzen wie in der Online-Datenbank (supabase/schema.sql). Ein Eintrag darüber
 // würde beim Hochladen abgelehnt und den Abgleich blockieren.
@@ -21,7 +29,7 @@ const MAX_PRINTING_ID_LENGTH = 100;
 // Baut das Backup-Objekt (reine Funktion).
 // printing_slug und card_name sind Zusatzinfos: lesbar für Menschen und Reserveschlüssel,
 // falls die API einmal neue IDs vergibt.
-export function buildBackup(collection, printings, cards, now = new Date()) {
+export function buildBackup({ collection, decks, printings, cards }, now = new Date()) {
   const printingById = new Map(printings.map((p) => [p.id, p]));
   const cardById = new Map(cards.map((c) => [c.id, c]));
 
@@ -40,16 +48,30 @@ export function buildBackup(collection, printings, cards, now = new Date()) {
         card_name: card?.name ?? null,
       };
     }),
+    // Nur die eigenen Felder, ohne user_id und Abgleich-Felder
+    decks: decks.map((deck) => ({
+      id: deck.id,
+      name: deck.name,
+      note: deck.note,
+      created_at: deck.created_at,
+      updated_at: deck.updated_at,
+      cards: deck.cards.map((c) => ({
+        card_id: c.card_id,
+        card_name: cardById.get(c.card_id)?.name ?? null,
+        section: c.section,
+        quantity: c.quantity,
+      })),
+    })),
   };
 }
 
-// Erzeugt den Inhalt der Backup-Datei. Liefert { text, filename, entryCount, copies }.
-export async function exportCollection() {
-  const [collection, printings, cards] =
-    await Promise.all([getCollection(), getAllPrintings(), getAllCards()]);
+// Erzeugt den Inhalt der Backup-Datei. Liefert { text, filename, copies, deckCount }.
+export async function exportBackup() {
+  const [collection, decks, printings, cards] =
+    await Promise.all([getCollection(), getDecks(), getAllPrintings(), getAllCards()]);
 
   const now = new Date();
-  const backup = buildBackup(collection, printings, cards, now);
+  const backup = buildBackup({ collection, decks, printings, cards }, now);
   const date = now.toISOString().slice(0, 10); // "2026-12-05"
 
   await setMeta('lastExportAt', now.toISOString());
@@ -57,9 +79,9 @@ export async function exportCollection() {
   return {
     // Eingerückt (2 Leerzeichen), damit die Datei auch für Menschen lesbar ist
     text: JSON.stringify(backup, null, 2),
-    filename: `sorcery-sammlung-${date}.json`,
-    entryCount: collection.length,
+    filename: `sorcery-backup-${date}.json`,
     copies: collection.reduce((sum, e) => sum + e.quantity, 0),
+    deckCount: decks.length,
   };
 }
 
@@ -70,9 +92,11 @@ const isNonEmptyString = (value) => typeof value === 'string' && value.trim() !=
 // Prüft den Text einer Backup-Datei.
 //   text       = Dateiinhalt
 //   printings  = bekannte Drucke aus den Kartendaten (für die Zuordnung)
+//   cards      = bekannte Karten (für die Zuordnung der Deck-Karten)
 // Wirft einen Fehler, wenn die Datei als Ganzes unbrauchbar ist.
-// Sonst: { entries, invalidCount, unknownCount, remappedCount, copies, exportedAt }
-export function parseBackup(text, printings) {
+// Sonst: { entries, invalidCount, unknownCount, remappedCount, copies, exportedAt,
+//          decks (null bei Version 1 = Decks nicht ändern), invalidDeckCount }
+export function parseBackup(text, printings, cards = []) {
   let data;
   try {
     data = JSON.parse(text);
@@ -91,6 +115,10 @@ export function parseBackup(text, printings) {
   }
   if (!Array.isArray(data.collection)) {
     throw new Error('Die Backup-Datei enthält keine Sammlung.');
+  }
+  // Ab Version 2 gehören die Decks dazu
+  if (data.format_version >= 2 && !Array.isArray(data.decks)) {
+    throw new Error('Die Backup-Datei enthält keine Decks.');
   }
 
   const printingIds = new Set(printings.map((p) => p.id));
@@ -155,6 +183,10 @@ export function parseBackup(text, printings) {
     });
   }
 
+  const deckResult = data.format_version >= 2
+    ? parseDecks(data.decks, cards)
+    : { decks: null, invalidDeckCount: 0 };
+
   return {
     entries,
     invalidCount,
@@ -162,24 +194,78 @@ export function parseBackup(text, printings) {
     remappedCount,
     copies: entries.reduce((sum, e) => sum + e.quantity, 0),
     exportedAt: isNonEmptyString(data.exported_at) ? data.exported_at : null,
+    ...deckResult,
   };
+}
+
+// Prüft die Decks einer Backup-Datei (reine Funktion).
+// Liefert { decks, invalidDeckCount }. Kaputte Decks werden übersprungen und gezählt,
+// kaputte Karteneinträge in einem Deck einfach weggelassen.
+export function parseDecks(rawDecks, cards) {
+  const cardIds = new Set(cards.map((c) => c.id));
+  // Kartenname → ID, nur wenn der Name eindeutig ist (Reserveschlüssel)
+  const idsByName = new Map();
+  for (const card of cards) {
+    idsByName.set(card.name, idsByName.has(card.name) ? null : card.id);
+  }
+
+  const now = new Date().toISOString();
+  const seenIds = new Set();
+  const decks = [];
+  let invalidDeckCount = 0;
+
+  for (const raw of rawDecks) {
+    const name = typeof raw?.name === 'string' ? raw.name.trim() : '';
+    const nameLength = [...name].length;
+    const note = typeof raw?.note === 'string' ? raw.note : '';
+    if (nameLength < 1 || nameLength > MAX_DECK_NAME_LENGTH ||
+        [...note].length > MAX_DECK_NOTE_LENGTH || !Array.isArray(raw.cards)) {
+      invalidDeckCount++;
+      continue;
+    }
+
+    const id = isNonEmptyString(raw.id) && !seenIds.has(raw.id) ? raw.id : crypto.randomUUID();
+    seenIds.add(id);
+
+    // Unbekannte Karten-ID, aber bekannter Name → auf die neue ID umstellen.
+    // Sonst bleibt die Karte, wie sie ist (die Deckseite zeigt sie als unbekannt).
+    const deckCards = raw.cards.map((c) => {
+      if (cardIds.has(c?.card_id)) return c;
+      const byName = idsByName.get(c?.card_name);
+      return byName ? { ...c, card_id: byName } : c;
+    });
+
+    decks.push({
+      id,
+      name,
+      note,
+      cards: normalizeDeckCards(deckCards),   // nur gültige Einträge, nur bekannte Felder
+      created_at: isNonEmptyString(raw.created_at) ? raw.created_at : now,
+      updated_at: isNonEmptyString(raw.updated_at) ? raw.updated_at : now,
+    });
+  }
+
+  return { decks, invalidDeckCount };
 }
 
 // ===== Import: vorbereiten und anwenden =====
 
 // Liest und prüft eine Datei. Ändert noch nichts.
-// Liefert die Vorschau aus parseBackup() plus currentCopies (aktuelle Sammlung) für die Rückfrage.
+// Liefert die Vorschau aus parseBackup() plus den aktuellen Stand für die Rückfrage
+// (currentCopies, currentDeckCount).
 export async function prepareImport(file) {
   const text = await file.text();
-  const [printings, collection] = await Promise.all([getAllPrintings(), getCollection()]);
-  const preview = parseBackup(text, printings);
+  const [printings, cards, collection, decks] =
+    await Promise.all([getAllPrintings(), getAllCards(), getCollection(), getDecks()]);
+  const preview = parseBackup(text, printings, cards);
   return {
     ...preview,
     currentCopies: collection.reduce((sum, e) => sum + e.quantity, 0),
+    currentDeckCount: decks.length,
   };
 }
 
-// Ersetzt die Sammlung durch die geprüften Einträge.
+// Ersetzt die Sammlung und (bei Version 2) die Decks durch die geprüften Daten.
 export async function applyImport(preview) {
-  await replaceCollection(preview.entries);
+  await replaceCollection(preview.entries, preview.decks);
 }

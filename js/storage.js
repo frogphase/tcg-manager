@@ -16,7 +16,7 @@ import {
   planPull, planDuplicateMerge, planLocalUpload, planLocalDeckUpload, markChanged, toServerRow,
   fromServerRow, MAX_QUANTITY, COLLECTION_TABLE, DECKS_TABLE,
 } from './logic/sync.js';
-import { normalizeDeckCards, MAX_DECK_NAME_LENGTH } from './logic/decks.js';
+import { normalizeDeckCards, MAX_DECK_NAME_LENGTH, MAX_DECK_NOTE_LENGTH } from './logic/decks.js';
 
 const DB_NAME = 'sorcery-manager';
 // Bei jeder Änderung am Aufbau der Datenbank (neuer Store, neuer Index) wird die Version erhöht
@@ -215,37 +215,44 @@ export async function changeQuantity(printingId, delta) {
   }
 }
 
-// Ersetzt die komplette Sammlung des aktuellen Nutzers (z. B. beim Backup-Import).
-// Die Einträge müssen fertig sein (printing_id, quantity usw.); user_id wird hier gesetzt.
-// Angemeldet: Alte Einträge werden als gelöscht markiert, neue bekommen neue IDs
+// Ersetzt die komplette Sammlung des aktuellen Nutzers (beim Backup-Import),
+// und wenn decks nicht null ist, auch alle seine Decks.
+// Die Einträge und Decks müssen fertig geprüft sein; user_id wird hier gesetzt.
+// Angemeldet: Alte Einträge/Decks werden als gelöscht markiert, neue bekommen neue IDs
 // (eine ID aus einem fremden Backup könnte schon einem anderen Nutzer gehören),
 // und alles wird beim nächsten Abgleich hochgeladen.
-// Läuft in einer Transaktion: Entweder klappt alles, oder die alte Sammlung bleibt erhalten.
-export async function replaceCollection(entries) {
+// Läuft in EINER Transaktion: Entweder klappt alles, oder Sammlung und Decks bleiben, wie sie waren.
+export async function replaceCollection(entries, decks = null) {
   const userId = currentUserId();
   const synced = isSynced(userId);
   const now = new Date().toISOString();
   const db = await getDB();
-  const tx = db.transaction('collection', 'readwrite');
-  const store = tx.store;
+  const storeNames = decks === null ? ['collection'] : ['collection', 'decks'];
+  const tx = db.transaction(storeNames, 'readwrite');
 
   const operations = [];
-  try {
+  // Alles von userId in store ersetzen durch items
+  const replaceIn = async (store, items) => {
     const old = await store.index('user_id').getAll(userId);
-    for (const entry of old) {
+    for (const item of old) {
       if (!synced) {
-        operations.push(store.delete(entry.id));
-      } else if (!entry.deleted) {
-        operations.push(store.put(markChanged({ ...entry, deleted: true }, now)));
+        operations.push(store.delete(item.id));
+      } else if (!item.deleted) {
+        operations.push(store.put(markChanged({ ...item, deleted: true }, now)));
       }
     }
-    for (const entry of entries) {
-      const prepared = { ...entry, user_id: userId };
+    for (const item of items) {
+      const prepared = { ...item, user_id: userId };
       // add() statt put(): Eine doppelte ID wäre ein Fehler und bricht alles ab
       operations.push(store.add(synced
-        ? markChanged({ ...prepared, id: crypto.randomUUID(), deleted: false }, entry.updated_at ?? now)
+        ? markChanged({ ...prepared, id: crypto.randomUUID(), deleted: false }, item.updated_at ?? now)
         : prepared));
     }
+  };
+
+  try {
+    await replaceIn(tx.objectStore('collection'), entries);
+    if (decks !== null) await replaceIn(tx.objectStore('decks'), decks);
   } catch (error) {
     // Sofort geworfene Fehler brechen die Transaktion nicht von selbst ab (siehe saveCardData)
     try { tx.abort(); } catch { /* war schon beendet */ }
@@ -321,7 +328,7 @@ export async function updateDeck(deckId, changes) {
     const updated = { ...deck, updated_at: now };
     if ('name' in changes) updated.name = cleanDeckName(changes.name);
     if ('cards' in changes) updated.cards = normalizeDeckCards(changes.cards);
-    if ('note' in changes) updated.note = String(changes.note ?? '').slice(0, 2000);
+    if ('note' in changes) updated.note = String(changes.note ?? '').slice(0, MAX_DECK_NOTE_LENGTH);
 
     const saved = isSynced(userId) ? markChanged(updated, now) : updated;
     await tx.store.put(saved);

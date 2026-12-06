@@ -3,7 +3,7 @@
 
 import { countCardData, getMeta, requestPersistentStorage } from '../storage.js';
 import { importCardData } from '../cardImport.js';
-import { exportCollection, prepareImport, applyImport } from '../backup.js';
+import { exportBackup, prepareImport, applyImport } from '../backup.js';
 import { showMessage, lockButton } from './ui.js';
 import { initAccountView } from './accountView.js';
 
@@ -15,6 +15,7 @@ const formatDate = (iso) => new Date(iso).toLocaleString('de-DE');
 // "1 Exemplar" / "3 Exemplare"; nach "mit" braucht es den Dativ: "mit 3 Exemplaren"
 const copiesText = (n) => `${formatNumber(n)} ${n === 1 ? 'Exemplar' : 'Exemplare'}`;
 const copiesTextDative = (n) => `${formatNumber(n)} ${n === 1 ? 'Exemplar' : 'Exemplaren'}`;
+const decksText = (n) => `${formatNumber(n)} ${n === 1 ? 'Deck' : 'Decks'}`;
 
 // ===== Kartendaten =====
 
@@ -106,10 +107,10 @@ async function handleExportClick() {
   showMessage(messageEl, '');
 
   try {
-    const result = await exportCollection();
+    const result = await exportBackup();
     downloadFile(result.text, result.filename);
     showMessage(messageEl,
-      `Backup erstellt: ${result.filename} (${copiesText(result.copies)}). ` +
+      `Backup erstellt: ${result.filename} (${copiesText(result.copies)}, ${decksText(result.deckCount)}). ` +
       'Am Handy findest du die Datei im Download-Ordner.', 'success');
     showLastExport();
   } catch (error) {
@@ -123,16 +124,31 @@ async function handleExportClick() {
 // Baut den Text für die Rückfrage vor dem Import.
 function buildConfirmText(preview) {
   const from = preview.exportedAt ? ` vom ${formatDate(preview.exportedAt)}` : '';
-  const lines = [
-    `Backup${from} mit ${copiesTextDative(preview.copies)} laden?`,
-    '',
-    `Deine aktuelle Sammlung (${copiesText(preview.currentCopies)}) wird dabei ERSETZT.`,
-  ];
+  const hasDecks = preview.decks !== null;   // null = altes Backup ohne Decks
+  const lines = hasDecks
+    ? [
+      `Backup${from} mit ${copiesTextDative(preview.copies)} und ${decksText(preview.decks.length)} laden?`,
+      '',
+      `Deine aktuelle Sammlung (${copiesText(preview.currentCopies)}) und deine Decks ` +
+        `(${formatNumber(preview.currentDeckCount)}) werden dabei ERSETZT.`,
+    ]
+    : [
+      `Backup${from} mit ${copiesTextDative(preview.copies)} laden?`,
+      '',
+      `Deine aktuelle Sammlung (${copiesText(preview.currentCopies)}) wird dabei ERSETZT.`,
+      'Das Backup ist älter und enthält keine Decks. Deine Decks bleiben, wie sie sind.',
+    ];
   if (preview.entries.length === 0) {
-    lines.push('', 'Achtung: Das Backup ist leer. Deine Sammlung ist danach leer.');
+    lines.push('', 'Achtung: Das Backup enthält keine Karten. Deine Sammlung ist danach leer.');
+  }
+  if (hasDecks && preview.decks.length === 0 && preview.currentDeckCount > 0) {
+    lines.push('', 'Achtung: Das Backup enthält keine Decks. Du hast danach keine Decks mehr.');
   }
   if (preview.invalidCount > 0) {
     lines.push('', `${formatNumber(preview.invalidCount)} fehlerhafte Einträge werden übersprungen.`);
+  }
+  if (preview.invalidDeckCount > 0) {
+    lines.push('', `${decksText(preview.invalidDeckCount)} mit Fehlern werden übersprungen.`);
   }
   if (preview.unknownCount > 0) {
     lines.push('', `${formatNumber(preview.unknownCount)} Einträge gehören zu Drucken, die in deinen ` +
@@ -156,24 +172,31 @@ async function handleFileSelected(event) {
   try {
     const preview = await prepareImport(file);
 
-    // Datei hatte Einträge, aber keiner war brauchbar → nicht die Sammlung leeren
-    if (preview.entries.length === 0 && preview.invalidCount > 0) {
+    // Datei hatte Einträge oder Decks, aber nichts davon war brauchbar → nicht alles leeren
+    const nothingUsable = preview.entries.length === 0 && (preview.decks?.length ?? 0) === 0;
+    if (nothingUsable && (preview.invalidCount > 0 || preview.invalidDeckCount > 0)) {
       throw new Error('Die Datei enthält keinen gültigen Eintrag.');
     }
 
     // confirm() = eingebautes Ja/Nein-Fenster des Browsers
     if (!window.confirm(buildConfirmText(preview))) {
-      showMessage(messageEl, 'Import abgebrochen. Deine Sammlung ist unverändert.');
+      showMessage(messageEl, 'Import abgebrochen. Nichts wurde geändert.');
       return;
     }
 
     await applyImport(preview);
-    showMessage(messageEl, `Import fertig: ${copiesText(preview.copies)} geladen.`, 'success');
-    // Signal an andere Ansichten: Sammlung hat sich geändert
+    const loaded = preview.decks !== null
+      ? `${copiesText(preview.copies)} und ${decksText(preview.decks.length)}`
+      : copiesText(preview.copies);
+    showMessage(messageEl, `Import fertig: ${loaded} geladen.`, 'success');
+    // Signal an andere Ansichten: Sammlung (und Decks) haben sich geändert
     window.dispatchEvent(new CustomEvent('collection-changed', { detail: { source: 'backup' } }));
+    if (preview.decks !== null) {
+      window.dispatchEvent(new CustomEvent('decks-changed', { detail: { source: 'backup' } }));
+    }
   } catch (error) {
     console.error('Import der Sammlung fehlgeschlagen:', error);
-    showMessage(messageEl, `${error.message} Deine Sammlung ist unverändert.`, 'error');
+    showMessage(messageEl, `${error.message} Nichts wurde geändert.`, 'error');
   } finally {
     unlock();
   }
