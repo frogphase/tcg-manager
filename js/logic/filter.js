@@ -50,10 +50,12 @@ export function getFilterOptions(entries) {
   const sets = new Map();
   const rarities = new Set();
   const elements = new Set();
+  const categories = new Set();
 
   for (const entry of entries) {
     entry.sets.forEach((set) => sets.set(set.code, set.name));
     if (entry.card.rarity) rarities.add(entry.card.rarity);
+    if (entry.card.category) categories.add(entry.card.category);
     entry.card.elements.forEach((element) => elements.add(element));
   }
 
@@ -63,19 +65,21 @@ export function getFilterOptions(entries) {
       .sort((a, b) => compareText(a.code, b.code)),
     rarities: sortRarities(rarities),
     elements: [...elements].sort(compareText),
+    categories: [...categories].sort(compareText),   // Kartenart: Avatar, Site, Spell …
   };
 }
 
 // Filtert die Einträge. Leere Kriterien ('' oder undefined) bedeuten "alle".
-//   criteria = { query, setCode, rarity, element }
+//   criteria = { query, setCode, rarity, element, category }
 export function filterEntries(entries, criteria) {
   const query = normalizeText(criteria.query ?? '');
-  const { setCode, rarity, element } = criteria;
+  const { setCode, rarity, element, category } = criteria;
 
   return entries.filter((entry) =>
     (!query || entry.searchName.includes(query)) &&
     (!setCode || entry.setCodes.has(setCode)) &&
     (!rarity || entry.card.rarity === rarity) &&
-    (!element || entry.card.elements.includes(element))
+    (!element || entry.card.elements.includes(element)) &&
+    (!category || entry.card.category === category)
   );
 }

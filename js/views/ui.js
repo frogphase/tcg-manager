@@ -16,3 +16,17 @@ export function lockButton(button, busyLabel) {
     button.textContent = originalLabel;
   };
 }
+
+// Füllt eine Auswahlliste neu: zuerst "alle" (Wert ''), dann options [{ value, label }].
+// Eine bisherige Auswahl bleibt erhalten, falls es sie noch gibt.
+export function fillSelect(select, allLabel, options) {
+  const previous = select.value;
+  const option = (value, label) => {
+    const element = document.createElement('option');
+    element.value = value;
+    element.textContent = label;   // textContent: Werte aus den Daten nie als HTML
+    return element;
+  };
+  select.replaceChildren(option('', allLabel), ...options.map(({ value, label }) => option(value, label)));
+  select.value = options.some((o) => o.value === previous) ? previous : '';
+}

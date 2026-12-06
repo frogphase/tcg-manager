@@ -70,35 +70,76 @@
         <ul id="deck-list" class="deck-list"></ul>
       </div>
 
-      <!-- Ein einzelnes Deck (in D3 kommt hier die Kartenliste dazu) -->
+      <!-- Ein einzelnes Deck: Kopf mit Regelprüfung und drei Reiter (Karten, Hinzufügen, Fehlt mir) -->
       <div id="deck-detail" hidden>
         <a href="#decks" class="back-link">← Alle Decks</a>
         <p id="deck-status" class="list-status" role="status"></p>
 
         <div id="deck-content" hidden>
+          <!-- Kopf: immer sichtbar, egal welcher Reiter offen ist -->
           <p id="deck-summary" class="summary"></p>
-
-          <div class="panel">
-            <h2>Regelprüfung</h2>
-            <p id="deck-counts"></p>
-            <p id="deck-check-result" class="hint"></p>
+          <p id="deck-counts" class="deck-counts"></p>
+          <p id="deck-check-result" class="deck-check-result"></p>
+          <details id="deck-problems-details" class="deck-problems-details">
+            <summary>Probleme anzeigen</summary>
             <ul id="deck-problems" class="problem-list"></ul>
+          </details>
+          <!-- Fehler beim Speichern einer Kartenänderung -->
+          <p id="deck-save-error" class="error" role="alert"></p>
+
+          <!-- Reiter (Tabs). role="tab"/"tabpanel" sagt Screenreadern, wie das zusammengehört. -->
+          <div class="tabs" role="tablist">
+            <button type="button" role="tab" class="tab" data-tab="cards"
+                    id="deck-tab-cards" aria-controls="deck-panel-cards">Karten</button>
+            <button type="button" role="tab" class="tab" data-tab="add"
+                    id="deck-tab-add" aria-controls="deck-panel-add">Hinzufügen</button>
+            <button type="button" role="tab" class="tab" data-tab="missing"
+                    id="deck-tab-missing" aria-controls="deck-panel-missing">Fehlt mir</button>
           </div>
 
-          <form id="deck-edit-form" class="panel">
-            <h2>Name und Notiz</h2>
-            <label class="field">Name
-              <input type="text" id="deck-name" maxlength="60" required autocomplete="off">
-            </label>
-            <label class="field">Notiz
-              <textarea id="deck-note" maxlength="2000" rows="3"></textarea>
-            </label>
-            <button type="submit" id="deck-save-button" class="button button-secondary">Speichern</button>
-            <p id="deck-edit-message" class="message" role="status"></p>
-          </form>
+          <!-- Reiter "Karten": Inhalt des Decks nach Bereichen -->
+          <div id="deck-panel-cards" role="tabpanel" aria-labelledby="deck-tab-cards">
+            <p id="deck-cards-status" class="list-status" role="status"></p>
+            <div id="deck-sections"></div>
 
-          <button type="button" id="deck-delete-button" class="button button-danger">Deck löschen</button>
-          <p id="deck-delete-message" class="message" role="status"></p>
+            <details id="deck-settings" class="panel deck-settings">
+              <summary>Name, Notiz, Löschen</summary>
+              <form id="deck-edit-form">
+                <label class="field">Name
+                  <input type="text" id="deck-name" maxlength="60" required autocomplete="off">
+                </label>
+                <label class="field">Notiz
+                  <textarea id="deck-note" maxlength="2000" rows="3"></textarea>
+                </label>
+                <button type="submit" id="deck-save-button" class="button button-secondary">Speichern</button>
+                <p id="deck-edit-message" class="message" role="status"></p>
+              </form>
+              <button type="button" id="deck-delete-button" class="button button-danger">Deck löschen</button>
+              <p id="deck-delete-message" class="message" role="status"></p>
+            </details>
+          </div>
+
+          <!-- Reiter "Hinzufügen": Karten suchen und ins Deck legen -->
+          <div id="deck-panel-add" role="tabpanel" aria-labelledby="deck-tab-add" hidden>
+            <div class="search-controls">
+              <input type="search" id="deck-add-query" placeholder="Kartenname …"
+                     aria-label="Kartenname" autocomplete="off" enterkeyhint="search">
+              <div class="filter-row filter-row-2">
+                <select id="deck-add-category" aria-label="Kartenart"></select>
+                <select id="deck-add-element" aria-label="Element"></select>
+              </div>
+            </div>
+            <p id="deck-add-status" class="list-status" role="status"></p>
+            <ul id="deck-add-results" class="card-list"></ul>
+            <button type="button" id="deck-add-more" class="button button-secondary" hidden>Weitere anzeigen</button>
+          </div>
+
+          <!-- Reiter "Fehlt mir": Karten des Decks, die ich nicht (oft genug) besitze -->
+          <div id="deck-panel-missing" role="tabpanel" aria-labelledby="deck-tab-missing" hidden>
+            <p id="deck-missing-summary" class="summary"></p>
+            <p class="hint">Gezählt über alle Drucke deiner Sammlung, auch Foil. Karten in anderen Decks werden nicht abgezogen.</p>
+            <ul id="deck-missing-list" class="card-list"></ul>
+          </div>
         </div>
       </div>
     </section>

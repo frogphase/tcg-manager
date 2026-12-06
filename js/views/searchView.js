@@ -6,6 +6,7 @@ import { getAllCards, getAllPrintings, getCollection } from '../storage.js';
 import { buildSearchEntries, getFilterOptions, filterEntries } from '../logic/filter.js';
 import { quantitiesByPrinting } from '../logic/stats.js';
 import { renderCardItem, make, elementLabel } from './cardList.js';
+import { fillSelect } from './ui.js';
 
 const PAGE_SIZE = 100; // so viele Treffer auf einmal anzeigen
 
@@ -59,22 +60,6 @@ async function reloadQuantities() {
 }
 
 // ===== Filter-Auswahllisten =====
-
-// Füllt eine Auswahlliste neu. Eine bisherige Auswahl bleibt erhalten, falls es sie noch gibt.
-function fillSelect(select, allLabel, options) {
-  const previous = select.value;
-  const allOption = make('option', '', allLabel);
-  allOption.value = '';
-
-  const optionEls = options.map(({ value, label }) => {
-    const option = make('option', '', label);
-    option.value = value;
-    return option;
-  });
-
-  select.replaceChildren(allOption, ...optionEls);
-  select.value = options.some((o) => o.value === previous) ? previous : '';
-}
 
 function fillFilterOptions({ sets, rarities, elements }) {
   fillSelect(el('filter-set'), 'Alle Sets',

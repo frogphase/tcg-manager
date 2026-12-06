@@ -4,6 +4,8 @@
 // Ein Deck enthält eine Liste von Karten: [{ card_id, section, quantity }].
 // Ein Deck verweist auf KARTEN, nicht auf Drucke: Fürs Spielen ist egal, ob eine Karte Foil ist.
 
+import { compareText } from './sort.js';
+
 // Abschnitte eines Decks, in dieser Reihenfolge angezeigt
 export const DECK_SECTIONS = ['avatar', 'spellbook', 'atlas', 'collection'];
 
@@ -215,4 +217,49 @@ export function problemText(problem) {
     default:
       return 'Unbekanntes Problem.';
   }
+}
+
+// Höchstzahl Exemplare einer Karte im Deck (über alle Abschnitte).
+// undefined = keine Grenze bekannt (z. B. Avatare, die keine Seltenheit haben).
+export function copyLimit(card, rules = DECK_RULES) {
+  return rules.copyLimits[card.rarity];
+}
+
+// Wie viele Exemplare einer Karte stecken im Deck (alle Abschnitte zusammen)?
+export function copiesInDeck(cards, cardId) {
+  return cards.reduce((sum, c) => (c.card_id === cardId ? sum + c.quantity : sum), 0);
+}
+
+// Darf noch ein Exemplar dieser Karte ins Deck? Prüft Spielmarke, Höchstzahl je Seltenheit,
+// höchste Anzahl pro Eintrag und die Gesamtzahl verschiedener Einträge.
+export function canAddCopy(cards, card, section = defaultSection(card), rules = DECK_RULES) {
+  if (!isDeckable(card)) return false;
+  const max = copyLimit(card, rules);
+  if (max !== undefined && copiesInDeck(cards, card.id) >= max) return false;
+  const entry = cards.find((c) => c.card_id === card.id && c.section === section);
+  if (entry) return entry.quantity < MAX_CARD_QUANTITY_IN_DECK;
+  return cards.length < MAX_DECK_ENTRIES;
+}
+
+// Wohin verschiebt ⇄ ein Exemplar? Aus dem Deck in die Collection, aus der Collection
+// zurück in den passenden Abschnitt. null = unbekannte Karte, kein Ziel.
+export function moveTarget(card, section) {
+  if (!card) return null;
+  return section === 'collection' ? defaultSection(card) : 'collection';
+}
+
+// Karten eines Decks nach Abschnitt gruppiert, innerhalb nach Namen sortiert.
+// Liefert nur nicht-leere Abschnitte in der Reihenfolge von DECK_SECTIONS:
+//   [{ section, count, rows: [{ card_id, section, quantity, card }] }]
+// card ist null, wenn die Karte in den Kartendaten fehlt (diese stehen am Ende).
+export function groupDeckCards(cards, cardsById) {
+  return DECK_SECTIONS.map((section) => {
+    const rows = cards
+      .filter((c) => c.section === section)
+      .map((c) => ({ ...c, card: cardsById.get(c.card_id) ?? null }))
+      .sort((a, b) =>
+        (a.card ? 0 : 1) - (b.card ? 0 : 1) ||
+        compareText(a.card?.name ?? a.card_id, b.card?.name ?? b.card_id));
+    return { section, count: rows.reduce((sum, r) => sum + r.quantity, 0), rows };
+  }).filter((group) => group.rows.length > 0);
 }
