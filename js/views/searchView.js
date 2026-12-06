@@ -126,7 +126,8 @@ function render() {
 
 function showStatus(text, type = '') {
   const status = el('search-status');
-  status.className = type;
+  // Nur die Klasse "error" schalten; className = … würde auch "list-status" entfernen
+  status.classList.toggle('error', type === 'error');
   status.textContent = text;
 }
 
@@ -136,7 +137,7 @@ function showEmptyState() {
   link.href = '#einstellungen';
 
   const status = el('search-status');
-  status.className = '';
+  status.classList.remove('error');
   status.replaceChildren('Noch keine Kartendaten vorhanden. Lade sie in den ', link, '.');
 }
 

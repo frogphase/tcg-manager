@@ -107,7 +107,8 @@ function render() {
 
 function showStatus(text, type = '') {
   const status = el('collection-status');
-  status.className = type;
+  // Nur die Klasse "error" schalten; className = … würde auch "list-status" entfernen
+  status.classList.toggle('error', type === 'error');
   status.textContent = text;
 }
 
@@ -117,7 +118,7 @@ function showEmptyState() {
   link.href = '#suche';
 
   const status = el('collection-status');
-  status.className = '';
+  status.classList.remove('error');
   status.replaceChildren('Deine Sammlung ist noch leer. Füge Karten über die ', link, ' hinzu.');
 }
 
