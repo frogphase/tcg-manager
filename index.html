@@ -57,6 +57,52 @@
       <button type="button" id="collection-more" class="button button-secondary" hidden>Weitere anzeigen</button>
     </section>
 
+    <section id="view-decks" data-title="Decks" hidden>
+      <!-- Übersicht: alle eigenen Decks -->
+      <div id="deck-overview">
+        <form id="deck-create-form" class="inline-form">
+          <input type="text" id="deck-create-name" maxlength="60" required autocomplete="off"
+                 placeholder="Name für neues Deck" aria-label="Name für neues Deck" enterkeyhint="done">
+          <button type="submit" id="deck-create-button" class="button">Anlegen</button>
+        </form>
+        <p id="deck-create-message" class="message" role="status"></p>
+        <p id="decks-status" class="list-status" role="status"></p>
+        <ul id="deck-list" class="deck-list"></ul>
+      </div>
+
+      <!-- Ein einzelnes Deck (in D3 kommt hier die Kartenliste dazu) -->
+      <div id="deck-detail" hidden>
+        <a href="#decks" class="back-link">← Alle Decks</a>
+        <p id="deck-status" class="list-status" role="status"></p>
+
+        <div id="deck-content" hidden>
+          <p id="deck-summary" class="summary"></p>
+
+          <div class="panel">
+            <h2>Regelprüfung</h2>
+            <p id="deck-counts"></p>
+            <p id="deck-check-result" class="hint"></p>
+            <ul id="deck-problems" class="problem-list"></ul>
+          </div>
+
+          <form id="deck-edit-form" class="panel">
+            <h2>Name und Notiz</h2>
+            <label class="field">Name
+              <input type="text" id="deck-name" maxlength="60" required autocomplete="off">
+            </label>
+            <label class="field">Notiz
+              <textarea id="deck-note" maxlength="2000" rows="3"></textarea>
+            </label>
+            <button type="submit" id="deck-save-button" class="button button-secondary">Speichern</button>
+            <p id="deck-edit-message" class="message" role="status"></p>
+          </form>
+
+          <button type="button" id="deck-delete-button" class="button button-danger">Deck löschen</button>
+          <p id="deck-delete-message" class="message" role="status"></p>
+        </div>
+      </div>
+    </section>
+
     <section id="view-freunde" data-title="Freunde" hidden>
       <p id="friends-status" class="list-status" role="status"></p>
 
@@ -184,8 +230,10 @@
   <nav class="bottom-nav">
     <a href="#suche" data-view="suche">Suche</a>
     <a href="#sammlung" data-view="sammlung">Sammlung</a>
+    <a href="#decks" data-view="decks">Decks</a>
     <a href="#freunde" data-view="freunde">Freunde</a>
-    <a href="#einstellungen" data-view="einstellungen">Einstellungen</a>
+    <!-- Kurz "Optionen", damit fünf Punkte nebeneinander passen; die Seite heißt "Einstellungen" -->
+    <a href="#einstellungen" data-view="einstellungen">Optionen</a>
   </nav>
 </body>
 </html>

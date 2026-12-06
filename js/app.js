@@ -1,13 +1,14 @@
 // app.js – Startpunkt der App.
 // Schaltet zwischen den Ansichten um. Die gewählte Ansicht steht im Hash der Adresse
 // (z. B. index.html#sammlung). Vorteil: Die Zurück-Taste von Android springt zur vorherigen Ansicht.
-// Manche Ansichten haben einen Zusatz nach einem Schrägstrich, z. B. #freunde/<id>.
+// Manche Ansichten haben einen Zusatz nach einem Schrägstrich, z. B. #freunde/<id> oder #decks/<id>.
 //
 // Außerdem stößt app.js den Abgleich mit dem Server an (beim Start, nach dem Anmelden,
 // wenn das Netz zurückkommt und wenn die App wieder in den Vordergrund kommt).
 
 import { initSearchView, showSearchView } from './views/searchView.js';
 import { initCollectionView, showCollectionView } from './views/collectionView.js';
+import { initDeckView, showDeckView } from './views/deckView.js';
 import { initFriendsView, showFriendsView } from './views/friendsView.js';
 import { initSettingsView } from './views/settingsView.js';
 import { registerServiceWorker } from './pwa.js';
@@ -20,6 +21,7 @@ const DEFAULT_VIEW = 'suche';
 const onShow = {
   suche: showSearchView,
   sammlung: showCollectionView,
+  decks: showDeckView,
   freunde: showFriendsView,
 };
 
@@ -85,12 +87,13 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') requestSync(0);
 });
 
-// An- und Abmeldung: Bei einem Nutzerwechsel zeigen alle Ansichten eine andere Sammlung.
-// Bei jeder Meldung (auch beim Start) abgleichen.
+// An- und Abmeldung: Bei einem Nutzerwechsel zeigen alle Ansichten eine andere Sammlung
+// und andere Decks. Bei jeder Meldung (auch beim Start) abgleichen.
 try {
   onAuthChange((user, { changed }) => {
     if (changed) {
       window.dispatchEvent(new CustomEvent('collection-changed', { detail: { source: 'auth' } }));
+      window.dispatchEvent(new CustomEvent('decks-changed', { detail: { source: 'auth' } }));
     }
     requestSync(0);
   });
@@ -106,6 +109,7 @@ try {
 const serviceWorkerReady = registerServiceWorker();
 initSearchView();
 initCollectionView();
+initDeckView();
 initFriendsView();
 initSettingsView(serviceWorkerReady);
 showCurrentRoute();

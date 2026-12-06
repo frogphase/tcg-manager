@@ -185,3 +185,34 @@ export function missingCards(cards, ownedByCard) {
   }
   return result;
 }
+
+// Decks alphabetisch nach Namen (ohne Rücksicht auf Groß/Klein), bei gleichem Namen das ältere zuerst.
+// Liefert eine neue Liste.
+export function sortDecks(decks) {
+  return [...decks].sort((a, b) =>
+    a.name.localeCompare(b.name, 'de', { sensitivity: 'base' }) ||
+    String(a.created_at).localeCompare(String(b.created_at)));
+}
+
+// Übersetzt ein Problem aus checkDeck in einen deutschen Satz für die Anzeige.
+export function problemText(problem) {
+  switch (problem.type) {
+    case 'avatar-count':
+      if (problem.have === 0) return 'Es fehlt ein Avatar.';
+      return `${problem.have} Avatare im Deck, erlaubt ist ${problem.need}.`;
+    case 'spellbook-min':
+      return `Spellbook: ${problem.have} von mindestens ${problem.need} Karten.`;
+    case 'atlas-min':
+      return `Atlas: ${problem.have} von mindestens ${problem.need} Karten.`;
+    case 'too-many-copies':
+      return `${problem.card.name}: ${problem.have} Exemplare, erlaubt sind ${problem.max} (${problem.card.rarity}).`;
+    case 'wrong-section':
+      return `${problem.card.name} gehört nicht in den Bereich ${SECTION_LABELS[problem.section]}.`;
+    case 'not-deckable':
+      return `${problem.card.name} ist eine Spielmarke und darf nicht ins Deck.`;
+    case 'unknown-card':
+      return `Unbekannte Karte (${problem.card_id}). Vielleicht helfen aktuelle Kartendaten.`;
+    default:
+      return 'Unbekanntes Problem.';
+  }
+}

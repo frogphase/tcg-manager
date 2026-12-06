@@ -140,6 +140,10 @@ main {
   color: var(--error);
 }
 
+.panel .hint.success {
+  color: var(--success);
+}
+
 /* ===== Formulare (Anmelden, Profil) ===== */
 
 /* Beschriftung über dem Eingabefeld */
@@ -153,7 +157,8 @@ main {
 }
 
 /* font-size 16px verhindert, dass mobile Browser beim Antippen hineinzoomen */
-.field input {
+.field input,
+.field textarea {
   min-height: var(--touch);
   padding: 0 12px;
   border: 1px solid var(--border);
@@ -162,6 +167,43 @@ main {
   color: var(--text);
   font: inherit;
   font-size: 16px;
+}
+
+/* Mehrzeiliges Feld (Notiz): Innenabstand oben/unten, nur in der Höhe ziehbar */
+.field textarea {
+  padding: 10px 12px;
+  resize: vertical;
+}
+
+/* Gefährliche Aktion (z. B. "Deck löschen"): rot umrandet */
+.button-danger {
+  background: transparent;
+  border: 1px solid var(--error);
+  color: var(--error);
+}
+
+/* Eingabefeld und Button in einer Zeile (z. B. "Neues Deck") */
+.inline-form {
+  display: flex;
+  gap: 8px;
+}
+
+.inline-form input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--touch);
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+}
+
+.inline-form .button {
+  width: auto;
+  margin-top: 0;
 }
 
 /* Aufklappbarer Bereich ("Passwort ändern"): Überschrift groß genug zum Antippen */
@@ -444,6 +486,71 @@ main {
   opacity: 0.4;
 }
 
+/* ===== Decks ===== */
+.deck-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Ganze Zeile antippbar: oben Name und Prüfergebnis, darunter die Zahlen */
+.deck-link {
+  display: block;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.deck-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.deck-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.deck-counts {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.deck-badge {
+  flex-shrink: 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.deck-badge.ok {
+  color: var(--success);
+}
+
+.deck-badge.problem {
+  color: var(--accent);
+}
+
+/* Name des geöffneten Decks: lange Namen umbrechen */
+#deck-summary {
+  overflow-wrap: anywhere;
+}
+
+/* Liste der Regelverstöße */
+.problem-list {
+  margin: 4px 0 0;
+  padding-left: 1.2em;
+  font-size: 0.9rem;
+}
+
+.problem-list:empty {
+  display: none;
+}
+
 /* ===== Navigation unten ===== */
 .bottom-nav {
   position: fixed;
@@ -467,7 +574,7 @@ main {
   min-height: var(--touch);
   color: var(--text-muted);
   text-decoration: none;
-  /* klein genug, dass "Einstellungen" auch bei vier Punkten auf schmale Handys passt */
+  /* klein genug, dass fünf Punkte auch auf schmale Handys passen */
   font-size: 0.8rem;
 }
 
