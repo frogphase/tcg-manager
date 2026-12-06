@@ -1,7 +1,7 @@
 // settingsView.js – Darstellung der Ansicht "Einstellungen".
 // Holt Daten nur über storage.js, weiß also nicht, wo sie liegen.
 
-import { countCardData, getMeta, requestPersistentStorage } from '../storage.js';
+import { countCardData, getMeta, requestPersistentStorage, checkServerConnection } from '../storage.js';
 import { importCardData } from '../cardImport.js';
 import { exportCollection, prepareImport, applyImport } from '../backup.js';
 
@@ -212,6 +212,25 @@ async function showStorageStatus() {
   }
 }
 
+// ===== Online-Server =====
+
+// Prüft die Verbindung zu Supabase und zeigt das Ergebnis an.
+async function showServerStatus() {
+  const statusEl = el('server-status');
+  statusEl.classList.remove('error', 'success');
+  statusEl.textContent = 'Server wird geprüft …';
+
+  try {
+    await checkServerConnection();
+    statusEl.classList.add('success');
+    statusEl.textContent = 'Server erreichbar ✓';
+  } catch (error) {
+    console.error('Server-Prüfung fehlgeschlagen:', error);
+    statusEl.classList.add('error');
+    statusEl.textContent = `Server nicht erreichbar: ${error.message}`;
+  }
+}
+
 // ===== Offline-Modus =====
 
 // Zeigt, ob der Service Worker angemeldet werden konnte.
@@ -243,4 +262,9 @@ export function initSettingsView(serviceWorkerReady) {
   showLastExport();
   showStorageStatus();
   showOfflineStatus(serviceWorkerReady);
+
+  showServerStatus();
+  // Neu prüfen, sobald das Handy die Verbindung verliert oder wiederbekommt
+  window.addEventListener('online', showServerStatus);
+  window.addEventListener('offline', showServerStatus);
 }

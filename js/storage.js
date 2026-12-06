@@ -3,8 +3,11 @@
 // In Phase 2 wird diese Datei auf Supabase umgestellt, der Rest bleibt gleich.
 //
 // Speicherort in Phase 1: IndexedDB (Datenbank im Browser), über die Hilfsbibliothek idb.
+// Phase 2: zusätzlich Supabase (Online-Datenbank), über supabaseClient.js.
 
 import { openDB } from './vendor/idb.js';
+import { getSupabase } from './supabaseClient.js';
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './config.js';
 
 const DB_NAME = 'sorcery-manager';
 // Bei jeder Änderung am Aufbau der Datenbank (neuer Store, neuer Index) wird die Version erhöht
@@ -212,4 +215,38 @@ export async function requestPersistentStorage() {
     return true; // war schon dauerhaft
   }
   return navigator.storage.persist();
+}
+
+// ===== Online-Server (Supabase) =====
+
+// So lange warten wir höchstens auf eine Antwort des Servers.
+const SERVER_TIMEOUT_MS = 8000;
+
+// Prüft, ob die Supabase-Bibliothek geladen ist und der Server antwortet.
+// Klappt alles, kehrt die Funktion einfach zurück. Sonst wirft sie einen Fehler
+// mit verständlicher deutscher Meldung.
+export async function checkServerConnection() {
+  // Verbindung anlegen: wirft einen Fehler, falls die Bibliothek fehlt
+  getSupabase();
+
+  // "health" ist eine Adresse, über die Supabase nur meldet: "Ich laufe."
+  // Sie verrät nichts über Nutzer oder Daten.
+  let response;
+  try {
+    response = await fetch(`${SUPABASE_URL}/auth/v1/health`, {
+      headers: { apikey: SUPABASE_PUBLISHABLE_KEY },
+      // Nach SERVER_TIMEOUT_MS abbrechen, statt ewig zu warten
+      signal: AbortSignal.timeout(SERVER_TIMEOUT_MS),
+    });
+  } catch (error) {
+    // fetch wirft nur, wenn gar keine Antwort kam (offline, Zeitüberschreitung, Server weg)
+    if (error.name === 'TimeoutError') {
+      throw new Error('Der Server antwortet nicht (Zeitüberschreitung).');
+    }
+    throw new Error('Keine Verbindung zum Server. Bist du offline?');
+  }
+
+  if (!response.ok) {
+    throw new Error(`Der Server meldet einen Fehler (${response.status}).`);
+  }
 }
