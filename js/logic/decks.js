@@ -1,0 +1,187 @@
+// decks.js – reine Funktionen für Decks: Regeln prüfen, Karten ändern, mit der Sammlung vergleichen.
+// Kein Zugriff auf Anzeige oder Speicher.
+//
+// Ein Deck enthält eine Liste von Karten: [{ card_id, section, quantity }].
+// Ein Deck verweist auf KARTEN, nicht auf Drucke: Fürs Spielen ist egal, ob eine Karte Foil ist.
+
+// Abschnitte eines Decks, in dieser Reihenfolge angezeigt
+export const DECK_SECTIONS = ['avatar', 'spellbook', 'atlas', 'collection'];
+
+export const SECTION_LABELS = {
+  avatar: 'Avatar',
+  spellbook: 'Spellbook',
+  atlas: 'Atlas',
+  collection: 'Collection',
+};
+
+// Deckbau-Regeln (Constructed), Stand Dezember 2025: https://sorcerytcg.com/constructed
+// Sie haben sich schon geändert (Spellbook früher 50) und stehen deshalb gesammelt hier.
+// Für die Collection (Sideboard) ist keine Größe bekannt, sie wird nicht begrenzt.
+export const DECK_RULES = {
+  avatarCount: 1,
+  spellbookMin: 60,
+  atlasMin: 30,
+  // Höchstzahl Exemplare pro Karte je Seltenheit (gezählt über alle Abschnitte)
+  copyLimits: { Ordinary: 4, Exceptional: 3, Elite: 2, Unique: 1 },
+};
+
+// Grenzen für gespeicherte Daten (wie in der Online-Datenbank, supabase/002_decks.sql)
+export const MAX_DECK_NAME_LENGTH = 60;
+export const MAX_DECK_ENTRIES = 300;
+export const MAX_CARD_QUANTITY_IN_DECK = 99;
+
+// In welchen Abschnitt gehört eine Karte normalerweise?
+// Avatare → Avatar, Sites → Atlas, alles andere (Spells) → Spellbook.
+export function defaultSection(card) {
+  if (card.category === 'Avatar') return 'avatar';
+  if (card.category === 'Site') return 'atlas';
+  return 'spellbook';
+}
+
+// Darf die Karte in diesen Abschnitt? Die Collection nimmt alles auf.
+export function fitsSection(card, section) {
+  return section === 'collection' || defaultSection(card) === section;
+}
+
+// Kann die Karte überhaupt in ein Deck? Spielmarken (Tokens) entstehen erst im Spiel.
+export const isDeckable = (card) => card.category !== 'Token';
+
+// Bereinigt eine Kartenliste: nur gültige Einträge, nur die bekannten Felder,
+// gleiche Karte im gleichen Abschnitt zusammengefasst. Wichtig für Daten von außen
+// (Server, Decks von Freunden), die wir nicht selbst geprüft haben.
+export function normalizeDeckCards(cards) {
+  if (!Array.isArray(cards)) return [];
+  const result = [];
+  const index = new Map(); // "section|card_id" → Position in result
+  for (const c of cards) {
+    const valid = typeof c?.card_id === 'string' && c.card_id.length > 0 && c.card_id.length <= 100 &&
+      DECK_SECTIONS.includes(c.section) &&
+      Number.isInteger(c.quantity) && c.quantity >= 1;
+    if (!valid) continue;
+    const key = `${c.section}|${c.card_id}`;
+    if (index.has(key)) {
+      const existing = result[index.get(key)];
+      existing.quantity = Math.min(MAX_CARD_QUANTITY_IN_DECK, existing.quantity + c.quantity);
+    } else {
+      index.set(key, result.length);
+      result.push({
+        card_id: c.card_id,
+        section: c.section,
+        quantity: Math.min(MAX_CARD_QUANTITY_IN_DECK, c.quantity),
+      });
+    }
+  }
+  return result.slice(0, MAX_DECK_ENTRIES);
+}
+
+// Ändert die Anzahl einer Karte in einem Abschnitt um delta. Liefert eine NEUE Liste
+// (die alte bleibt unverändert). Bei 0 verschwindet der Eintrag.
+export function changeDeckCard(cards, cardId, section, delta) {
+  const result = cards.map((c) => ({ ...c }));
+  const entry = result.find((c) => c.card_id === cardId && c.section === section);
+  if (entry) {
+    entry.quantity = Math.min(MAX_CARD_QUANTITY_IN_DECK, Math.max(0, entry.quantity + delta));
+    return result.filter((c) => c.quantity > 0);
+  }
+  if (delta > 0 && result.length < MAX_DECK_ENTRIES) {
+    result.push({ card_id: cardId, section, quantity: Math.min(MAX_CARD_QUANTITY_IN_DECK, delta) });
+  }
+  return result;
+}
+
+// Verschiebt ein Exemplar einer Karte von einem Abschnitt in einen anderen
+// (z. B. vom Spellbook in die Collection). Liefert eine neue Liste.
+export function moveDeckCard(cards, cardId, fromSection, toSection) {
+  const has = cards.some((c) => c.card_id === cardId && c.section === fromSection);
+  if (!has || fromSection === toSection) return cards;
+  return changeDeckCard(changeDeckCard(cards, cardId, fromSection, -1), cardId, toSection, +1);
+}
+
+// Anzahl Karten pro Abschnitt: { avatar, spellbook, atlas, collection }
+export function countSections(cards) {
+  const counts = Object.fromEntries(DECK_SECTIONS.map((s) => [s, 0]));
+  for (const c of cards) counts[c.section] += c.quantity;
+  return counts;
+}
+
+// Prüft ein Deck gegen die Regeln.
+//   cards     = Kartenliste des Decks
+//   cardsById = Map card_id → Karte aus den Kartendaten
+// Liefert { counts, problems, valid }. problems ist eine Liste von Objekten mit "type":
+//   'avatar-count'    { have, need }
+//   'spellbook-min'   { have, need }
+//   'atlas-min'       { have, need }
+//   'too-many-copies' { card, have, max }
+//   'wrong-section'   { card, section }      z. B. eine Site im Spellbook
+//   'not-deckable'    { card }               z. B. eine Spielmarke
+//   'unknown-card'    { card_id }            fehlt in den Kartendaten
+export function checkDeck(cards, cardsById, rules = DECK_RULES) {
+  const counts = countSections(cards);
+  const problems = [];
+
+  if (counts.avatar !== rules.avatarCount) {
+    problems.push({ type: 'avatar-count', have: counts.avatar, need: rules.avatarCount });
+  }
+  if (counts.spellbook < rules.spellbookMin) {
+    problems.push({ type: 'spellbook-min', have: counts.spellbook, need: rules.spellbookMin });
+  }
+  if (counts.atlas < rules.atlasMin) {
+    problems.push({ type: 'atlas-min', have: counts.atlas, need: rules.atlasMin });
+  }
+
+  // Exemplare pro Karte über alle Abschnitte zusammenzählen
+  const totals = new Map();
+  for (const c of cards) totals.set(c.card_id, (totals.get(c.card_id) ?? 0) + c.quantity);
+
+  for (const [cardId, have] of totals) {
+    const card = cardsById.get(cardId);
+    if (!card) {
+      problems.push({ type: 'unknown-card', card_id: cardId });
+      continue;
+    }
+    const max = rules.copyLimits[card.rarity];
+    // Ohne bekannte Seltenheit (z. B. Avatare) gibt es keine Höchstzahl
+    if (max !== undefined && have > max) {
+      problems.push({ type: 'too-many-copies', card, have, max });
+    }
+  }
+
+  for (const c of cards) {
+    const card = cardsById.get(c.card_id);
+    if (!card) continue;
+    if (!isDeckable(card)) {
+      problems.push({ type: 'not-deckable', card });
+    } else if (!fitsSection(card, c.section)) {
+      problems.push({ type: 'wrong-section', card, section: c.section });
+    }
+  }
+
+  return { counts, problems, valid: problems.length === 0 };
+}
+
+// Wie viele Exemplare jeder Karte besitze ich (über alle Drucke)?
+//   collectionEntries = Sammlungseinträge [{ printing_id, quantity }]
+//   printings         = alle Drucke [{ id, card_id }]
+// Liefert Map card_id → Anzahl.
+export function ownedCardCounts(collectionEntries, printings) {
+  const cardByPrinting = new Map(printings.map((p) => [p.id, p.card_id]));
+  const owned = new Map();
+  for (const entry of collectionEntries) {
+    const cardId = cardByPrinting.get(entry.printing_id);
+    if (cardId) owned.set(cardId, (owned.get(cardId) ?? 0) + entry.quantity);
+  }
+  return owned;
+}
+
+// Welche Karten des Decks fehlen mir (oder habe ich nicht oft genug)?
+// Liefert [{ card_id, needed, owned, missing }], nur Karten mit missing > 0.
+export function missingCards(cards, ownedByCard) {
+  const needed = new Map();
+  for (const c of cards) needed.set(c.card_id, (needed.get(c.card_id) ?? 0) + c.quantity);
+  const result = [];
+  for (const [cardId, count] of needed) {
+    const owned = ownedByCard.get(cardId) ?? 0;
+    if (owned < count) result.push({ card_id: cardId, needed: count, owned, missing: count - owned });
+  }
+  return result;
+}

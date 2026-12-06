@@ -13,13 +13,16 @@ import { openDB } from './vendor/idb.js';
 import { getActiveUser } from './auth.js';
 import * as remote from './remoteStore.js';
 import {
-  planPull, planDuplicateMerge, planLocalUpload, markChanged, toServerRow, fromServerRow, MAX_QUANTITY,
+  planPull, planDuplicateMerge, planLocalUpload, planLocalDeckUpload, markChanged, toServerRow,
+  fromServerRow, MAX_QUANTITY, COLLECTION_TABLE, DECKS_TABLE,
 } from './logic/sync.js';
+import { normalizeDeckCards, MAX_DECK_NAME_LENGTH } from './logic/decks.js';
 
 const DB_NAME = 'sorcery-manager';
 // Bei jeder Änderung am Aufbau der Datenbank (neuer Store, neuer Index) wird die Version erhöht
 // und unten in upgrade() ein neuer Block "if (oldVersion < X)" ergänzt.
-const DB_VERSION = 1;
+// Version 2: Store "decks"
+const DB_VERSION = 2;
 
 // Die geöffnete Datenbank merken, damit sie nur einmal geöffnet wird.
 let dbPromise = null;
@@ -46,6 +49,25 @@ function getDB() {
           // Ohne keyPath: Der Schlüssel wird beim Speichern separat angegeben.
           db.createObjectStore('meta');
         }
+        if (oldVersion < 2) {
+          // Decks. Schlüssel = eigene UUID. Index user_id wie bei der Sammlung.
+          const decks = db.createObjectStore('decks', { keyPath: 'id' });
+          decks.createIndex('user_id', 'user_id');
+        }
+      },
+      // Eine andere geöffnete Seite der App hat noch die alte Version offen und blockiert
+      // das Upgrade. Dann einen verständlichen Hinweis geben statt still zu hängen.
+      blocked() {
+        console.warn('Datenbank-Upgrade wartet: Die App ist noch in einem anderen Tab geöffnet.');
+        window.alert('Die App wurde aktualisiert. Bitte schließe sie in allen anderen Tabs oder Fenstern, ' +
+          'damit die neue Version ihre Daten einrichten kann.');
+      },
+      // Diese Seite blockiert ein Upgrade aus einem anderen Tab: Verbindung schließen
+      // und neu laden, damit die neue Version übernehmen kann.
+      blocking() {
+        dbPromise?.then((db) => db.close());
+        dbPromise = null;
+        window.location.reload();
       },
     }).catch((error) => {
       // Beim nächsten Aufruf neu versuchen, statt den Fehler für immer zu merken.
@@ -235,6 +257,105 @@ export async function replaceCollection(entries) {
   if (synced) requestSync();
 }
 
+// ===== Decks =====
+// Ein Deck: { id, user_id, name, cards: [{ card_id, section, quantity }], note, created_at, updated_at }
+// Angemeldet werden Decks wie die Sammlung mit dem Server abgeglichen.
+
+// Prüft und bereinigt einen Decknamen. Wirft einen Fehler, wenn er ungültig ist.
+function cleanDeckName(name) {
+  const trimmed = String(name ?? '').trim();
+  const length = [...trimmed].length;
+  if (length < 1 || length > MAX_DECK_NAME_LENGTH) {
+    throw new Error(`Der Deckname muss 1 bis ${MAX_DECK_NAME_LENGTH} Zeichen lang sein.`);
+  }
+  return trimmed;
+}
+
+// Alle Decks des aktuellen Nutzers (ohne gelöschte, die noch hochgeladen werden).
+export async function getDecks() {
+  const db = await getDB();
+  const decks = await db.getAllFromIndex('decks', 'user_id', currentUserId());
+  return decks.filter((deck) => !deck.deleted);
+}
+
+// Ein Deck des aktuellen Nutzers oder null.
+export async function getDeck(deckId) {
+  const db = await getDB();
+  const deck = await db.get('decks', deckId);
+  return deck && !deck.deleted && deck.user_id === currentUserId() ? deck : null;
+}
+
+// Legt ein leeres Deck an und liefert es.
+export async function createDeck(name) {
+  const userId = currentUserId();
+  const now = new Date().toISOString();
+  const deck = {
+    id: crypto.randomUUID(),
+    user_id: userId,
+    name: cleanDeckName(name),
+    cards: [],
+    note: '',
+    created_at: now,
+    updated_at: now,
+  };
+  const db = await getDB();
+  const saved = isSynced(userId) ? markChanged(deck, now) : deck;
+  await db.add('decks', saved);
+  if (isSynced(userId)) requestSync();
+  return saved;
+}
+
+// Ändert ein Deck. changes darf name, cards und note enthalten. Liefert das gespeicherte Deck.
+// Lesen und Schreiben in einer Transaktion, damit schnelle Änderungen sich nicht überschreiben.
+export async function updateDeck(deckId, changes) {
+  const userId = currentUserId();
+  const now = new Date().toISOString();
+  const db = await getDB();
+  const tx = db.transaction('decks', 'readwrite');
+
+  try {
+    const deck = await tx.store.get(deckId);
+    if (!deck || deck.deleted || deck.user_id !== userId) {
+      throw new Error('Das Deck wurde nicht gefunden.');
+    }
+    const updated = { ...deck, updated_at: now };
+    if ('name' in changes) updated.name = cleanDeckName(changes.name);
+    if ('cards' in changes) updated.cards = normalizeDeckCards(changes.cards);
+    if ('note' in changes) updated.note = String(changes.note ?? '').slice(0, 2000);
+
+    const saved = isSynced(userId) ? markChanged(updated, now) : updated;
+    await tx.store.put(saved);
+    await tx.done;
+    if (isSynced(userId)) requestSync();
+    return saved;
+  } catch (error) {
+    tx.done.catch(() => {});
+    throw error;
+  }
+}
+
+// Löscht ein Deck. Angemeldet wird es erst als gelöscht markiert, bis der Server Bescheid weiß.
+export async function deleteDeck(deckId) {
+  const userId = currentUserId();
+  const db = await getDB();
+  const tx = db.transaction('decks', 'readwrite');
+  try {
+    const deck = await tx.store.get(deckId);
+    if (deck && deck.user_id === userId && !deck.deleted) {
+      if (isSynced(userId)) {
+        await tx.store.put(markChanged({ ...deck, deleted: true }, new Date().toISOString()));
+      } else {
+        await tx.store.delete(deckId);
+      }
+    }
+    await tx.done;
+    if (isSynced(userId)) requestSync();
+  } catch (error) {
+    tx.done.catch(() => {});
+    throw error;
+  }
+}
+
 // ===== Verwaltungsinfos =====
 
 // Liefert undefined, wenn es den Eintrag noch nicht gibt.
@@ -312,6 +433,29 @@ export async function updateDisplayName(name) {
 // Wartezeit nach einer Änderung, damit schnelle Tipps auf "+" gesammelt hochgeladen werden
 const SYNC_DELAY_MS = 1500;
 
+// Alle Tabellen, die abgeglichen werden. Pro Tabelle: lokaler Store, Beschreibung der
+// Server-Felder (logic/sync.js), Funktionen für den Server und das Signal an die Ansichten.
+const SYNC_TABLES = [
+  {
+    store: 'collection',
+    table: COLLECTION_TABLE,
+    fetch: (userId) => remote.fetchCollection(userId),
+    upsert: (rows) => remote.upsertCollectionRows(rows),
+    remove: (ids) => remote.deleteCollectionRows(ids),
+    mergeDuplicates: true,   // gleicher Druck doppelt → zusammenführen
+    changedEvent: 'collection-changed',
+  },
+  {
+    store: 'decks',
+    table: DECKS_TABLE,
+    fetch: (userId) => remote.fetchDecks(userId),
+    upsert: (rows) => remote.upsertDeckRows(rows),
+    remove: (ids) => remote.deleteDeckRows(ids),
+    mergeDuplicates: false,
+    changedEvent: 'decks-changed',
+  },
+];
+
 let syncTimer = null;
 let runningSync = null;    // Promise des laufenden Abgleichs
 let syncAgain = false;     // während des Abgleichs kam eine neue Anfrage
@@ -328,13 +472,18 @@ export function getSyncStatus() {
   return syncStatus;
 }
 
-// Anzahl der Änderungen, die noch nicht beim Server sind (für den angemeldeten Nutzer).
+// Anzahl der Änderungen, die noch nicht beim Server sind (für den angemeldeten Nutzer),
+// über alle abgeglichenen Tabellen.
 export async function countPendingChanges() {
   const user = getActiveUser();
   if (!user) return 0;
   const db = await getDB();
-  const entries = await db.getAllFromIndex('collection', 'user_id', user.id);
-  return entries.filter((e) => e.sync_pending).length;
+  let count = 0;
+  for (const { store } of SYNC_TABLES) {
+    const entries = await db.getAllFromIndex(store, 'user_id', user.id);
+    count += entries.filter((e) => e.sync_pending).length;
+  }
+  return count;
 }
 
 // Abgleich bald starten (mehrere Aufrufe kurz hintereinander ergeben nur einen Abgleich).
@@ -381,16 +530,20 @@ async function runSync() {
 
   setSyncStatus({ state: 'syncing', pending: await countPendingChanges(), lastSyncAt, message: '' });
   try {
-    await pushChanges(user.id);
-    const changed = await pullChanges(user.id);
-    // Beim Zusammenführen von Duplikaten können neue offene Änderungen entstehen
-    if (await countPendingChanges() > 0) await pushChanges(user.id);
+    const changedEvents = [];
+    for (const config of SYNC_TABLES) {
+      await pushChanges(user.id, config);
+      const changed = await pullChanges(user.id, config);
+      // Beim Zusammenführen von Duplikaten können neue offene Änderungen entstehen
+      await pushChanges(user.id, config);
+      if (changed) changedEvents.push(config.changedEvent);
+    }
 
     const now = new Date().toISOString();
     await setMeta(`lastSyncAt:${user.id}`, now);
     setSyncStatus({ state: 'ok', pending: await countPendingChanges(), lastSyncAt: now, message: '' });
-    if (changed) {
-      window.dispatchEvent(new CustomEvent('collection-changed', { detail: { source: 'sync' } }));
+    for (const eventName of changedEvents) {
+      window.dispatchEvent(new CustomEvent(eventName, { detail: { source: 'sync' } }));
     }
   } catch (error) {
     console.error('Abgleich fehlgeschlagen:', error);
@@ -399,20 +552,20 @@ async function runSync() {
   }
 }
 
-// Schritt 1: offene Änderungen hochladen.
-async function pushChanges(userId) {
+// Schritt 1: offene Änderungen einer Tabelle hochladen.
+async function pushChanges(userId, config) {
   const db = await getDB();
-  const pending = (await db.getAllFromIndex('collection', 'user_id', userId))
+  const pending = (await db.getAllFromIndex(config.store, 'user_id', userId))
     .filter((entry) => entry.sync_pending);
   if (pending.length === 0) return;
 
-  await remote.upsertCollectionRows(pending.filter((e) => !e.deleted).map(toServerRow));
-  await remote.deleteCollectionRows(pending.filter((e) => e.deleted).map((e) => e.id));
+  await config.upsert(pending.filter((e) => !e.deleted).map((e) => toServerRow(e, config.table)));
+  await config.remove(pending.filter((e) => e.deleted).map((e) => e.id));
 
   // Markierungen entfernen. Aber nur bei Einträgen, die sich während des Hochladens
   // nicht noch einmal geändert haben (erkennbar an local_rev). Die anderen kommen beim
   // nächsten Abgleich dran.
-  const tx = db.transaction('collection', 'readwrite');
+  const tx = db.transaction(config.store, 'readwrite');
   const operations = [];
   for (const sent of pending) {
     const current = await tx.store.get(sent.id);
@@ -424,27 +577,31 @@ async function pushChanges(userId) {
   await finish(tx, operations);
 }
 
-// Schritt 2: Stand vom Server holen und lokal übernehmen. Liefert true, wenn sich etwas geändert hat.
-async function pullChanges(userId) {
-  const rows = await remote.fetchCollection(userId);
+// Schritt 2: Stand einer Tabelle vom Server holen und lokal übernehmen.
+// Liefert true, wenn sich lokal etwas geändert hat.
+async function pullChanges(userId, config) {
+  const rows = await config.fetch(userId);
 
   // Erst NACH dem Laden die Transaktion öffnen: Eine IndexedDB-Transaktion schließt sich,
   // sobald man auf etwas anderes als IndexedDB wartet (z. B. das Netzwerk).
   const db = await getDB();
-  const tx = db.transaction('collection', 'readwrite');
+  const tx = db.transaction(config.store, 'readwrite');
   const store = tx.store;
   const local = await store.index('user_id').getAll(userId);
 
-  const { put, remove } = planPull(local, rows);
+  const { put, remove } = planPull(local, rows, config.table);
   const operations = [
     ...put.map((entry) => store.put(entry)),
     ...remove.map((id) => store.delete(id)),
   ];
   await Promise.all(operations);
 
-  // Doppelte Einträge für denselben Druck zusammenführen (siehe logic/sync.js)
-  const afterPull = await store.index('user_id').getAll(userId);
-  const merged = planDuplicateMerge(afterPull, new Date().toISOString());
+  // Doppelte Einträge für denselben Druck zusammenführen (nur Sammlung, siehe logic/sync.js)
+  let merged = [];
+  if (config.mergeDuplicates) {
+    const afterPull = await store.index('user_id').getAll(userId);
+    merged = planDuplicateMerge(afterPull, new Date().toISOString());
+  }
   await finish(tx, merged.map((entry) => store.put(entry)));
 
   return put.length + remove.length + merged.length > 0;
@@ -452,11 +609,18 @@ async function pullChanges(userId) {
 
 // ===== Lokale Sammlung (ohne Konto) hochladen =====
 
-// Kopien in der lokalen Sammlung ohne Konto. { entries, copies }
+// Was liegt noch ohne Konto auf dem Gerät? { entries, copies, decks }
 export async function getLocalOnlySummary() {
   const db = await getDB();
-  const entries = await db.getAllFromIndex('collection', 'user_id', LOCAL_USER_ID);
-  return { entries: entries.length, copies: entries.reduce((sum, e) => sum + e.quantity, 0) };
+  const [entries, decks] = await Promise.all([
+    db.getAllFromIndex('collection', 'user_id', LOCAL_USER_ID),
+    db.getAllFromIndex('decks', 'user_id', LOCAL_USER_ID),
+  ]);
+  return {
+    entries: entries.length,
+    copies: entries.reduce((sum, e) => sum + e.quantity, 0),
+    decks: decks.length,
+  };
 }
 
 // Vorbereitung: aktuellen Stand vom Server holen, dann zählen, was schon online ist.
@@ -472,7 +636,7 @@ export async function prepareLocalUpload() {
 }
 
 // Übernimmt die lokale Sammlung in die Sammlung des angemeldeten Nutzers
-// (pro Druck gewinnt die höhere Anzahl) und lädt sie hoch.
+// (pro Druck gewinnt die höhere Anzahl), dazu lokale Decks, und lädt alles hoch.
 // Liefert { uploaded: true } oder { uploaded: false, message }. Auch wenn das Hochladen
 // scheitert (z. B. offline), ist die Übernahme auf dem Gerät erledigt und vorgemerkt.
 export async function uploadLocalCollection() {
@@ -493,7 +657,17 @@ export async function uploadLocalCollection() {
     ...plan.removeIds.map((id) => store.delete(id)),
   ]);
 
+  // Decks ohne Konto dem Nutzer zuordnen (neue IDs, siehe planLocalDeckUpload)
+  const deckTx = db.transaction('decks', 'readwrite');
+  const localDecks = await deckTx.store.index('user_id').getAll(LOCAL_USER_ID);
+  const deckPlan = planLocalDeckUpload(localDecks, user.id, new Date().toISOString(), () => crypto.randomUUID());
+  await finish(deckTx, [
+    ...deckPlan.put.map((deck) => deckTx.store.put(deck)),
+    ...deckPlan.removeIds.map((id) => deckTx.store.delete(id)),
+  ]);
+
   window.dispatchEvent(new CustomEvent('collection-changed', { detail: { source: 'upload' } }));
+  window.dispatchEvent(new CustomEvent('decks-changed', { detail: { source: 'upload' } }));
   try {
     await syncNow();
     const stillPending = await countPendingChanges();

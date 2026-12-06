@@ -8,20 +8,10 @@
 //   local_rev     Zähler, der bei jeder lokalen Änderung steigt. Daran erkennt der Abgleich,
 //                 ob ein Eintrag während des Hochladens noch einmal geändert wurde.
 
-// Felder, die auch auf dem Server gespeichert sind (siehe supabase/schema.sql)
-const SERVER_FIELDS = ['id', 'user_id', 'printing_id', 'quantity', 'condition', 'note', 'created_at', 'updated_at'];
-const TIME_FIELDS = new Set(['created_at', 'updated_at']);
+import { normalizeDeckCards } from './decks.js';
 
-// Höchste erlaubte Anzahl pro Eintrag (wie in der Datenbank)
+// Höchste erlaubte Anzahl pro Sammlungseintrag (wie in der Datenbank)
 export const MAX_QUANTITY = 9999;
-
-// Macht aus einem lokalen Eintrag eine Zeile für den Server (ohne lokale Zusatzfelder).
-export function toServerRow(entry) {
-  const row = {};
-  for (const field of SERVER_FIELDS) row[field] = entry[field] ?? null;
-  row.note = row.note ?? '';
-  return row;
-}
 
 // Zeitangaben vereinheitlichen: Der Server liefert "2026-12-06T21:32:00.123+00:00",
 // wir speichern "2026-12-06T21:32:00.123Z". Gemeint ist derselbe Zeitpunkt.
@@ -30,29 +20,68 @@ function normalizeTime(value) {
   return Number.isNaN(time) ? value : new Date(time).toISOString();
 }
 
-// Macht aus einer Server-Zeile einen lokalen Eintrag (abgeglichen, nichts offen).
-export function fromServerRow(row) {
-  const entry = toServerRow(row);
-  entry.created_at = normalizeTime(entry.created_at);
-  entry.updated_at = normalizeTime(entry.updated_at);
-  return { ...entry, sync_pending: false, deleted: false, local_rev: 0 };
+// ===== Tabellen-Beschreibungen =====
+// Für jede abgeglichene Tabelle: welche Felder auch auf dem Server liegen und wie man
+// eine Zeile in eine einheitliche Form bringt (damit gleiche Inhalte als gleich erkannt werden).
+
+// Sammlung (supabase/schema.sql)
+export const COLLECTION_TABLE = {
+  fields: ['id', 'user_id', 'printing_id', 'quantity', 'condition', 'note', 'created_at', 'updated_at'],
+  normalize(row) {
+    return {
+      id: row.id,
+      user_id: row.user_id,
+      printing_id: row.printing_id,
+      quantity: row.quantity,
+      condition: row.condition ?? null,
+      note: row.note ?? '',
+      created_at: normalizeTime(row.created_at),
+      updated_at: normalizeTime(row.updated_at),
+    };
+  },
+};
+
+// Decks (supabase/002_decks.sql). Die Kartenliste wird bereinigt: Die Datenbank speichert
+// sie als JSON und würde z. B. die Reihenfolge der Felder ändern.
+export const DECKS_TABLE = {
+  fields: ['id', 'user_id', 'name', 'cards', 'note', 'created_at', 'updated_at'],
+  normalize(row) {
+    return {
+      id: row.id,
+      user_id: row.user_id,
+      name: row.name ?? '',
+      cards: normalizeDeckCards(row.cards),
+      note: row.note ?? '',
+      created_at: normalizeTime(row.created_at),
+      updated_at: normalizeTime(row.updated_at),
+    };
+  },
+};
+
+// Macht aus einem lokalen Eintrag eine Zeile für den Server (ohne lokale Zusatzfelder).
+export function toServerRow(entry, table = COLLECTION_TABLE) {
+  return table.normalize(entry);
 }
 
-// Haben zwei Einträge dieselben Server-Felder? (Zeitangaben werden vereinheitlicht verglichen)
-function sameServerFields(a, b) {
-  return SERVER_FIELDS.every((field) => TIME_FIELDS.has(field)
-    ? normalizeTime(a[field]) === normalizeTime(b[field])
-    : (a[field] ?? null) === (b[field] ?? null));
+// Macht aus einer Server-Zeile einen lokalen Eintrag (abgeglichen, nichts offen).
+export function fromServerRow(row, table = COLLECTION_TABLE) {
+  return { ...table.normalize(row), sync_pending: false, deleted: false, local_rev: 0 };
+}
+
+// Haben zwei Einträge dieselben Server-Felder?
+function sameServerFields(a, b, table) {
+  return JSON.stringify(table.normalize(a)) === JSON.stringify(table.normalize(b));
 }
 
 // Plan für das Herunterladen.
 //   localEntries = alle lokalen Einträge des Nutzers (auch gelöschte, noch nicht hochgeladene)
 //   serverRows   = alle Zeilen des Nutzers auf dem Server
+//   table        = Tabellen-Beschreibung (siehe oben)
 // Regeln:
 //   - Lokal geänderte Einträge (sync_pending) bleiben, wie sie sind. Sie werden noch hochgeladen.
 //   - Sonst gilt der Server: neue/geänderte Zeilen übernehmen, auf dem Server fehlende löschen.
 // Liefert { put: [Einträge zum Speichern], remove: [IDs zum Löschen] }.
-export function planPull(localEntries, serverRows) {
+export function planPull(localEntries, serverRows, table = COLLECTION_TABLE) {
   const serverById = new Map(serverRows.map((row) => [row.id, row]));
   const localById = new Map(localEntries.map((entry) => [entry.id, entry]));
   const put = [];
@@ -62,14 +91,14 @@ export function planPull(localEntries, serverRows) {
     if (local.sync_pending) continue;
     const server = serverById.get(local.id);
     if (!server) {
-      remove.push(local.id);              // auf einem anderen Gerät gelöscht
-    } else if (!sameServerFields(local, server)) {
-      put.push(fromServerRow(server));    // auf einem anderen Gerät geändert
+      remove.push(local.id);                     // auf einem anderen Gerät gelöscht
+    } else if (!sameServerFields(local, server, table)) {
+      put.push(fromServerRow(server, table));    // auf einem anderen Gerät geändert
     }
   }
   for (const server of serverRows) {
     if (!localById.has(server.id)) {
-      put.push(fromServerRow(server));    // auf einem anderen Gerät neu angelegt
+      put.push(fromServerRow(server, table));    // auf einem anderen Gerät neu angelegt
     }
   }
   return { put, remove };
@@ -152,6 +181,18 @@ export function planLocalUpload(localEntries, userEntries, userId, now, newId) {
     }
   }
   return { put, removeIds: localEntries.map((e) => e.id) };
+}
+
+// Plan für "Lokale Decks hochladen": Decks ohne Konto bekommen den Nutzer und neue IDs.
+// Decks werden nicht zusammengeführt (zwei Decks mit gleichem Namen sind erlaubt).
+// Liefert { put: [Decks des Nutzers], removeIds: [IDs der lokalen Decks] }.
+export function planLocalDeckUpload(localDecks, userId, now, newId) {
+  return {
+    put: localDecks
+      .filter((deck) => !deck.deleted)
+      .map((deck) => markChanged({ ...deck, id: newId(), user_id: userId, deleted: false, local_rev: 0 }, now)),
+    removeIds: localDecks.map((deck) => deck.id),
+  };
 }
 
 // Markiert einen Eintrag als lokal geändert (muss hochgeladen werden).

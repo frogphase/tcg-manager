@@ -164,10 +164,13 @@ async function refreshLocalUpload() {
   }
   try {
     const local = await getLocalOnlySummary();
-    box.hidden = local.copies === 0;
+    box.hidden = local.copies === 0 && local.decks === 0;
+    const parts = [];
+    if (local.copies > 0) parts.push(copiesText(local.copies));
+    if (local.decks > 0) parts.push(`${formatNumber(local.decks)} ${local.decks === 1 ? 'Deck' : 'Decks'}`);
     el('local-upload-text').textContent =
-      `Auf diesem Gerät liegen ${copiesText(local.copies)} aus der Zeit ohne Anmeldung. ` +
-      'Sie sind noch nicht in deiner Online-Sammlung.';
+      `Auf diesem Gerät liegen ${parts.join(' und ')} aus der Zeit ohne Anmeldung. ` +
+      'Sie sind noch nicht in deinem Online-Konto.';
   } catch (error) {
     console.error('Lokale Sammlung konnte nicht gelesen werden:', error);
     box.hidden = false;

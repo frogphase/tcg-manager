@@ -125,23 +125,43 @@ export async function fetchCollectionCounts() {
     .from('collection').select('user_id,quantity').order('id').range(from, to));
 }
 
-// Speichert Zeilen: neue werden angelegt, vorhandene (gleiche id) überschrieben.
+// Speichert Zeilen in einer Tabelle: neue werden angelegt, vorhandene (gleiche id) überschrieben.
 // "Upsert" = Kunstwort aus update + insert.
-export async function upsertCollectionRows(rows) {
+async function upsertRows(table, rows, chunkSize) {
   if (rows.length === 0) return;
   await ensureSession();
-  for (const part of chunk(rows, UPSERT_CHUNK)) {
-    const { error } = await getSupabase().from('collection').upsert(part, { onConflict: 'id' });
+  for (const part of chunk(rows, chunkSize)) {
+    const { error } = await getSupabase().from(table).upsert(part, { onConflict: 'id' });
     if (error) throw toServerError(error);
   }
 }
 
-// Löscht Zeilen anhand ihrer IDs. Nicht vorhandene IDs sind kein Fehler.
-export async function deleteCollectionRows(ids) {
+// Löscht Zeilen einer Tabelle anhand ihrer IDs. Nicht vorhandene IDs sind kein Fehler.
+async function deleteRows(table, ids) {
   if (ids.length === 0) return;
   await ensureSession();
   for (const part of chunk(ids, DELETE_CHUNK)) {
-    const { error } = await getSupabase().from('collection').delete().in('id', part);
+    const { error } = await getSupabase().from(table).delete().in('id', part);
     if (error) throw toServerError(error);
   }
 }
+
+export const upsertCollectionRows = (rows) => upsertRows('collection', rows, UPSERT_CHUNK);
+export const deleteCollectionRows = (ids) => deleteRows('collection', ids);
+
+// ===== Decks =====
+
+const DECK_COLUMNS = 'id,user_id,name,cards,note,created_at,updated_at';
+// Ein Deck kann bis zu 64 KB groß sein, deshalb weniger pro Anfrage als bei der Sammlung
+const DECK_UPSERT_CHUNK = 20;
+
+// Alle Decks eines Nutzers.
+export async function fetchDecks(userId) {
+  await ensureSession();
+  return fetchAllPages((from, to) => getSupabase()
+    .from('decks').select(DECK_COLUMNS).eq('user_id', userId)
+    .order('id').range(from, to));
+}
+
+export const upsertDeckRows = (rows) => upsertRows('decks', rows, DECK_UPSERT_CHUNK);
+export const deleteDeckRows = (ids) => deleteRows('decks', ids);
