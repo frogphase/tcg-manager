@@ -57,6 +57,33 @@
       <button type="button" id="collection-more" class="button button-secondary" hidden>Weitere anzeigen</button>
     </section>
 
+    <section id="view-freunde" data-title="Freunde" hidden>
+      <p id="friends-status" class="list-status" role="status"></p>
+
+      <!-- Übersicht: alle Freunde -->
+      <ul id="friends-list" class="friend-list"></ul>
+
+      <!-- Sammlung eines Freundes im Vergleich mit meiner -->
+      <div id="friend-detail" hidden>
+        <a href="#freunde" class="back-link">← Alle Freunde</a>
+        <p id="friend-summary" class="summary"></p>
+        <div class="search-controls">
+          <input type="search" id="friend-query" placeholder="Kartenname …"
+                 aria-label="Kartenname" autocomplete="off" enterkeyhint="search">
+          <!-- Beschriftungen mit dem Namen des Freundes setzt friendsView.js -->
+          <select id="friend-filter" aria-label="Welche Karten anzeigen">
+            <option value="all">Alle Karten</option>
+            <option value="missing">Hat er/sie, fehlt mir</option>
+            <option value="both">Haben wir beide</option>
+            <option value="mine-only">Habe nur ich</option>
+          </select>
+        </div>
+        <p id="friend-status" class="list-status" role="status"></p>
+        <ul id="friend-results" class="card-list"></ul>
+        <button type="button" id="friend-more" class="button button-secondary" hidden>Weitere anzeigen</button>
+      </div>
+    </section>
+
     <section id="view-einstellungen" data-title="Einstellungen" hidden>
       <div class="panel">
         <h2>Kartendaten</h2>
@@ -86,8 +113,17 @@
           <p class="hint">Konten vergibt der Admin der App. Eine Registrierung gibt es nicht.</p>
         </form>
 
-        <!-- Angemeldet: Profil, Passwort, Abmelden -->
+        <!-- Angemeldet: Abgleich, Profil, Passwort, Abmelden -->
         <div id="account" hidden>
+          <p id="sync-status" class="sync-status" role="status"></p>
+          <button type="button" id="sync-button" class="button button-secondary">Jetzt abgleichen</button>
+
+          <!-- Nur sichtbar, wenn es noch Karten aus der Zeit ohne Anmeldung gibt -->
+          <div id="local-upload" class="notice" hidden>
+            <p id="local-upload-text"></p>
+            <button type="button" id="local-upload-button" class="button">Lokale Sammlung hochladen</button>
+          </div>
+
           <form id="name-form">
             <label class="field">Anzeigename (sehen deine Freunde)
               <input type="text" id="display-name" maxlength="40" required autocomplete="nickname">
@@ -148,6 +184,7 @@
   <nav class="bottom-nav">
     <a href="#suche" data-view="suche">Suche</a>
     <a href="#sammlung" data-view="sammlung">Sammlung</a>
+    <a href="#freunde" data-view="freunde">Freunde</a>
     <a href="#einstellungen" data-view="einstellungen">Einstellungen</a>
   </nav>
 </body>

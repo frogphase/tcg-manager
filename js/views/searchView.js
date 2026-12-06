@@ -170,8 +170,15 @@ export function initSearchView() {
   window.addEventListener('carddata-changed', loadData);
 
   // Signal: Sammlung wurde geändert. Eigene Änderungen sind schon angezeigt.
+  // Kommt die Änderung von außen (andere Ansicht, Abgleich, Anmeldung) und die Suche ist
+  // gerade sichtbar, sofort neu laden; sonst beim nächsten Anzeigen.
   window.addEventListener('collection-changed', (event) => {
-    if (event.detail?.source !== 'search') collectionDirty = true;
+    if (event.detail?.source === 'search') return;
+    if (!el('view-suche').hidden && entries.length > 0) {
+      reloadQuantities();
+    } else {
+      collectionDirty = true;
+    }
   });
 
   loadData();

@@ -19,6 +19,26 @@ export const elementLabel = (element) => ELEMENT_LABELS[element] ?? element;
 // "PreconstructedDeck" → "Preconstructed Deck"
 const productLabel = (product) => product?.replace(/([a-z])([A-Z])/g, '$1 $2');
 
+// Zweite Zeile einer Karte: Typ · Seltenheit · Element(e) · Kosten (nur was vorhanden ist)
+export function cardDetailsText(card) {
+  return [
+    card.type,
+    card.rarity,
+    card.elements.map(elementLabel).join(', '),
+    card.cost !== null ? `Kosten ${card.cost}` : null,
+  ].filter(Boolean).join(' · ');
+}
+
+// Beschriftung eines Drucks: Set · Finish · Variante (Variante z. B. "blue" bei der Spielmarke Frog)
+export function printingLabel(printing) {
+  return [printing.set_name, printing.finish, printing.variant].filter(Boolean).join(' · ');
+}
+
+// Zusatzzeile eines Drucks: Produkt · Künstler
+export function printingSubText(printing) {
+  return [productLabel(printing.product), printing.artist].filter(Boolean).join(' · ');
+}
+
 // Zeigt die Besitz-Anzahl neben dem Kartennamen (ausgeblendet bei 0).
 function updateOwnedBadge(badge, count) {
   badge.textContent = count;
@@ -50,13 +70,7 @@ export function renderCardItem(entry, options) {
   updateOwnedBadge(badge, countOwned(printings, options.quantities));
   nameRow.append(make('span', 'card-name', card.name), badge);
 
-  // Zweite Zeile: Typ · Seltenheit · Element(e) · Kosten (nur was vorhanden ist)
-  const details = make('div', 'card-details', [
-    card.type,
-    card.rarity,
-    card.elements.map(elementLabel).join(', '),
-    card.cost !== null ? `Kosten ${card.cost}` : null,
-  ].filter(Boolean).join(' · '));
+  const details = make('div', 'card-details', cardDetailsText(card));
 
   const setLine = make('div', 'card-sets', sets.map((set) => set.name).join(', '));
 
@@ -82,12 +96,11 @@ function renderPrintings(entry, badge, { quantities, source, onChange }) {
   for (const printing of entry.printings) {
     const row = make('li', 'printing-row');
 
-    // Variante (z. B. "blue" bei der Spielmarke Frog) nur anzeigen, wenn vorhanden
-    const label = [printing.set_name, printing.finish, printing.variant].filter(Boolean).join(' · ');
+    const label = printingLabel(printing);
     const info = make('div', 'printing-info');
     info.append(
       make('div', 'printing-title', label),
-      make('div', 'printing-sub', [productLabel(printing.product), printing.artist].filter(Boolean).join(' · '))
+      make('div', 'printing-sub', printingSubText(printing))
     );
 
     const minus = make('button', 'qty-button', '−');

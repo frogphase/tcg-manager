@@ -5,9 +5,16 @@
 // die Ansicht fragt nach → applyImport() ersetzt die Sammlung.
 
 import { getAllCards, getAllPrintings, getCollection, replaceCollection, setMeta } from './storage.js';
+import { MAX_QUANTITY } from './logic/sync.js';
 
 const APP_ID = 'sorcery-collection-manager';
 const FORMAT_VERSION = 1;
+
+// Dieselben Grenzen wie in der Online-Datenbank (supabase/schema.sql). Ein Eintrag darüber
+// würde beim Hochladen abgelehnt und den Abgleich blockieren.
+const MAX_NOTE_LENGTH = 1000;
+const MAX_CONDITION_LENGTH = 50;
+const MAX_PRINTING_ID_LENGTH = 100;
 
 // ===== Export =====
 
@@ -25,8 +32,10 @@ export function buildBackup(collection, printings, cards, now = new Date()) {
     collection: collection.map((entry) => {
       const printing = printingById.get(entry.printing_id);
       const card = printing ? cardById.get(printing.card_id) : undefined;
+      // Interne Felder für den Abgleich gehören nicht ins Backup
+      const { sync_pending, deleted, local_rev, ...data } = entry;
       return {
-        ...entry,
+        ...data,
         printing_slug: printing?.slug ?? null,
         card_name: card?.name ?? null,
       };
@@ -96,9 +105,11 @@ export function parseBackup(text, printings) {
 
   for (const raw of data.collection) {
     // Pflichtfelder prüfen
-    const validQuantity = Number.isInteger(raw?.quantity) && raw.quantity >= 1;
+    const validQuantity = Number.isInteger(raw?.quantity) && raw.quantity >= 1 && raw.quantity <= MAX_QUANTITY;
     const hasPrinting = isNonEmptyString(raw?.printing_id) || isNonEmptyString(raw?.printing_slug);
-    if (!validQuantity || !hasPrinting) {
+    const tooLong = (typeof raw?.note === 'string' && [...raw.note].length > MAX_NOTE_LENGTH) ||
+      (typeof raw?.condition === 'string' && [...raw.condition].length > MAX_CONDITION_LENGTH);
+    if (!validQuantity || !hasPrinting || tooLong) {
       invalidCount++;
       continue;
     }
@@ -110,7 +121,7 @@ export function parseBackup(text, printings) {
       const bySlug = printingIdBySlug.get(raw.printing_slug);
       if (bySlug) {
         printingId = bySlug;
-      } else if (isNonEmptyString(printingId)) {
+      } else if (isNonEmptyString(printingId) && printingId.length <= MAX_PRINTING_ID_LENGTH) {
         // Unbekannter Druck: trotzdem übernehmen, damit nichts verloren geht.
         // "Meine Sammlung" zeigt dafür eine Warnung.
         isUnknown = true;

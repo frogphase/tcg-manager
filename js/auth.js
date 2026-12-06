@@ -10,6 +10,18 @@ import { getSupabase } from './supabaseClient.js';
 
 export const MIN_PASSWORD_LENGTH = 8;
 
+// Wer auf diesem Gerät angemeldet ist, merken wir uns zusätzlich selbst im Browser-Speicher.
+// Grund: Das Login-Token läuft nach einer Stunde ab. Offline kann die Bibliothek es nicht
+// erneuern und meldet dann "keine Sitzung", obwohl niemand abgemeldet wurde. Die App soll
+// in dem Fall trotzdem die eigene Sammlung zeigen und Änderungen für später vormerken.
+// Vergessen wird der Nutzer nur, wenn die Bibliothek ausdrücklich "SIGNED_OUT" meldet.
+// Das tut sie immer, wenn sie eine Anmeldung wirklich löscht.
+const ACTIVE_USER_KEY = 'sorcery-active-user';
+
+const listeners = new Set();
+let subscribed = false;    // bei der Bibliothek schon angemeldet?
+let initialized = false;   // erste Meldung der Bibliothek schon verarbeitet?
+
 // Übersetzt Fehler von Supabase (englisch, mit technischen Codes) in verständliches Deutsch.
 function toGermanError(error) {
   // Kein Internet oder Server nicht erreichbar
@@ -33,6 +45,85 @@ function toUser(session) {
   return session ? { id: session.user.id, email: session.user.email } : null;
 }
 
+// ===== Gemerkter Nutzer =====
+
+function readActiveUser() {
+  try {
+    const user = JSON.parse(localStorage.getItem(ACTIVE_USER_KEY));
+    // Nur ein vollständiges Objekt gilt; alles andere wie "nicht angemeldet" behandeln
+    return typeof user?.id === 'string' && typeof user?.email === 'string'
+      ? { id: user.id, email: user.email }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeActiveUser(user) {
+  if (user) {
+    localStorage.setItem(ACTIVE_USER_KEY, JSON.stringify(user));
+  } else {
+    localStorage.removeItem(ACTIVE_USER_KEY);
+  }
+}
+
+// Liefert den Nutzer, der auf diesem Gerät angemeldet ist, oder null.
+// Braucht kein Internet und wartet auf nichts.
+export function getActiveUser() {
+  return readActiveUser();
+}
+
+// Verarbeitet eine Meldung der Bibliothek und benachrichtigt alle Zuhörer.
+function handleAuthEvent(event, session) {
+  const before = readActiveUser();
+  let after;
+  if (session) {
+    after = toUser(session);
+  } else if (event === 'SIGNED_OUT') {
+    after = null;
+  } else {
+    // Keine Sitzung, aber auch keine Abmeldung: Token abgelaufen und offline nicht erneuerbar.
+    after = before;
+  }
+  writeActiveUser(after);
+  initialized = true;
+
+  const changed = before?.id !== after?.id;
+  listeners.forEach((listener) => listener(after, { changed }));
+}
+
+// Ruft callback(nutzer oder null, { changed }) auf: einmal mit dem aktuellen Stand und
+// danach bei jeder Meldung der Bibliothek (Anmelden, Abmelden, Token erneuert …).
+// changed = true, wenn ein anderer Nutzer als vorher angemeldet ist (oder keiner mehr).
+// Liefert eine Funktion zum Abbestellen.
+export function onAuthChange(callback) {
+  if (!subscribed) {
+    getSupabase().auth.onAuthStateChange((event, session) => {
+      // setTimeout: Laut Supabase-Doku darf man innerhalb dieses Callbacks keine weiteren
+      // Supabase-Funktionen aufrufen, sonst kann alles hängen bleiben. Deshalb erst danach.
+      setTimeout(() => handleAuthEvent(event, session), 0);
+    });
+    subscribed = true;
+  } else if (initialized) {
+    // Die erste Meldung ist schon durch: dem neuen Zuhörer den aktuellen Stand nachreichen
+    setTimeout(() => callback(readActiveUser(), { changed: false }), 0);
+  }
+  listeners.add(callback);
+  return () => listeners.delete(callback);
+}
+
+// Gibt es eine gültige Anmeldung für Anfragen an den Server? Erneuert das Token bei Bedarf.
+// Wirft einen verständlichen Fehler, wenn nicht.
+export async function ensureSession() {
+  const { data, error } = await getSupabase().auth.getSession();
+  if (error) throw toGermanError(error);
+  if (!data.session) {
+    throw new Error('Deine Anmeldung ist abgelaufen. Bitte melde dich ab und neu an.');
+  }
+}
+
+// ===== Aktionen =====
+
 // Meldet mit E-Mail und Passwort an. Liefert den Nutzer.
 export async function signIn(email, password) {
   const { data, error } = await getSupabase().auth.signInWithPassword({
@@ -50,24 +141,11 @@ export async function signIn(email, password) {
 export async function signOut() {
   const { error } = await getSupabase().auth.signOut({ scope: 'local' });
   if (error && error.name !== 'AuthRetryableFetchError') throw toGermanError(error);
-}
-
-// Liefert den angemeldeten Nutzer oder null. Liest nur den Browser-Speicher, klappt also auch offline.
-export async function getCurrentUser() {
-  const { data, error } = await getSupabase().auth.getSession();
-  if (error) throw toGermanError(error);
-  return toUser(data.session);
-}
-
-// Ruft callback(nutzer oder null) auf: einmal sofort mit dem aktuellen Stand,
-// danach bei jeder An- oder Abmeldung. Liefert eine Funktion zum Abbestellen.
-export function onAuthChange(callback) {
-  const { data } = getSupabase().auth.onAuthStateChange((event, session) => {
-    // setTimeout: Laut Supabase-Doku darf man innerhalb dieses Callbacks keine weiteren
-    // Supabase-Funktionen aufrufen, sonst kann alles hängen bleiben. Deshalb erst danach.
-    setTimeout(() => callback(toUser(session)), 0);
-  });
-  return () => data.subscription.unsubscribe();
+  // Falls die Bibliothek gar keine Sitzung mehr hatte, meldet sie kein "SIGNED_OUT".
+  // Dann den gemerkten Nutzer selbst vergessen.
+  if (readActiveUser()) {
+    handleAuthEvent('SIGNED_OUT', null);
+  }
 }
 
 // Ändert das Passwort. Fragt zur Sicherheit das aktuelle Passwort ab: So kann niemand,
@@ -76,7 +154,7 @@ export async function changePassword(currentPassword, newPassword) {
   if (newPassword.length < MIN_PASSWORD_LENGTH) {
     throw new Error(`Das neue Passwort braucht mindestens ${MIN_PASSWORD_LENGTH} Zeichen.`);
   }
-  const user = await getCurrentUser();
+  const user = readActiveUser();
   if (!user) {
     throw new Error('Du bist nicht angemeldet.');
   }

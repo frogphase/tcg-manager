@@ -1,11 +1,18 @@
 // app.js – Startpunkt der App.
 // Schaltet zwischen den Ansichten um. Die gewählte Ansicht steht im Hash der Adresse
 // (z. B. index.html#sammlung). Vorteil: Die Zurück-Taste von Android springt zur vorherigen Ansicht.
+// Manche Ansichten haben einen Zusatz nach einem Schrägstrich, z. B. #freunde/<id>.
+//
+// Außerdem stößt app.js den Abgleich mit dem Server an (beim Start, nach dem Anmelden,
+// wenn das Netz zurückkommt und wenn die App wieder in den Vordergrund kommt).
 
 import { initSearchView, showSearchView } from './views/searchView.js';
 import { initCollectionView, showCollectionView } from './views/collectionView.js';
+import { initFriendsView, showFriendsView } from './views/friendsView.js';
 import { initSettingsView } from './views/settingsView.js';
 import { registerServiceWorker } from './pwa.js';
+import { onAuthChange } from './auth.js';
+import { requestSync } from './storage.js';
 
 const DEFAULT_VIEW = 'suche';
 
@@ -13,15 +20,18 @@ const DEFAULT_VIEW = 'suche';
 const onShow = {
   suche: showSearchView,
   sammlung: showCollectionView,
+  freunde: showFriendsView,
 };
 
 // Zeigt die Ansicht mit dem Namen viewName und blendet alle anderen aus.
-function showView(viewName) {
+// param = Zusatz aus der Adresse (z. B. die ID eines Freundes) oder null.
+function showView(viewName, param) {
   let target = document.getElementById(`view-${viewName}`);
 
   // Unbekannter Hash (z. B. Tippfehler in der Adresse) → Startansicht zeigen
   if (!target) {
     viewName = DEFAULT_VIEW;
+    param = null;
     target = document.getElementById(`view-${viewName}`);
   }
 
@@ -42,21 +52,63 @@ function showView(viewName) {
     }
   });
 
-  onShow[viewName]?.();
+  onShow[viewName]?.(param);
 }
 
-// Liest den Hash aus der Adresse ("#sammlung" → "sammlung")
-function currentViewFromHash() {
-  return location.hash.slice(1) || DEFAULT_VIEW;
+// Liest den Hash aus der Adresse: "#freunde/abc" → { view: 'freunde', param: 'abc' }
+function currentRoute() {
+  const [view, param] = location.hash.slice(1).split('/');
+  let decoded = null;
+  try {
+    decoded = param ? decodeURIComponent(param) : null;
+  } catch {
+    // kaputte Kodierung in der Adresse: Zusatz ignorieren
+  }
+  return { view: view || DEFAULT_VIEW, param: decoded };
+}
+
+function showCurrentRoute() {
+  const { view, param } = currentRoute();
+  showView(view, param);
 }
 
 // Bei jedem Wechsel des Hashes (Klick auf Navigation oder Zurück-Taste) neu anzeigen
-window.addEventListener('hashchange', () => showView(currentViewFromHash()));
+window.addEventListener('hashchange', showCurrentRoute);
 
-// Beim Start: Offline-Modus anmelden, Ansichten vorbereiten und die passende anzeigen.
-// Das Ergebnis der Anmeldung zeigt die Einstellungsansicht an.
+// ===== Abgleich anstoßen =====
+
+// Netz wieder da → gleich abgleichen
+window.addEventListener('online', () => requestSync(0));
+
+// App wieder im Vordergrund (z. B. nach dem Wechsel aus einer anderen App) → abgleichen
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') requestSync(0);
+});
+
+// An- und Abmeldung: Bei einem Nutzerwechsel zeigen alle Ansichten eine andere Sammlung.
+// Bei jeder Meldung (auch beim Start) abgleichen.
+try {
+  onAuthChange((user, { changed }) => {
+    if (changed) {
+      window.dispatchEvent(new CustomEvent('collection-changed', { detail: { source: 'auth' } }));
+    }
+    requestSync(0);
+  });
+} catch (error) {
+  // z. B. Supabase-Bibliothek nicht geladen. Die lokale App läuft trotzdem;
+  // den Fehler zeigt der Bereich "Online" in den Einstellungen.
+  console.error('Anmeldung nicht verfügbar:', error);
+}
+
+// ===== Start =====
+// Offline-Modus anmelden, Ansichten vorbereiten und die passende anzeigen.
+// Das Ergebnis der Anmeldung des Service Workers zeigt die Einstellungsansicht an.
 const serviceWorkerReady = registerServiceWorker();
 initSearchView();
 initCollectionView();
+initFriendsView();
 initSettingsView(serviceWorkerReady);
-showView(currentViewFromHash());
+showCurrentRoute();
+// Gleich beim Start abgleichen (bzw. offline den Stand anzeigen), ohne auf die erste
+// Meldung der Anmeldung zu warten (die kann offline lange dauern, siehe accountView.js)
+requestSync(0);

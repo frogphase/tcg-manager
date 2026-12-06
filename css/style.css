@@ -175,6 +175,19 @@ main {
   cursor: pointer;
 }
 
+/* ===== Abgleich ===== */
+.sync-status:empty {
+  display: none;
+}
+
+/* Hervorgehobener Hinweis mit Aktion, z. B. "Lokale Sammlung hochladen" */
+.notice {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+}
+
 .disclaimer {
   margin-top: 2rem;
   font-size: 0.8rem;
@@ -353,6 +366,84 @@ main {
   font-size: 0.85rem;
 }
 
+/* ===== Freunde ===== */
+.friend-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Ganze Zeile antippbar: Name links, Anzahl rechts */
+.friend-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: var(--touch);
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.friend-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.friend-count {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch);
+  text-decoration: none;
+}
+
+/* Abzeichen "Tobi 2 · Ich 1" im Vergleich */
+.compare-counts {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.compare-badge {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Lange Namen kürzen ("Maximilian…"), damit die Zeile nicht platzt */
+.compare-label {
+  max-width: 6em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 400;
+}
+
+.compare-badge.friend {
+  border: 1px solid var(--accent);
+  color: var(--accent);
+}
+
+.compare-badge.me {
+  background: var(--accent);
+  color: #1c1a17;
+}
+
+/* Anzahl 0: abgeschwächt */
+.compare-badge.zero {
+  opacity: 0.4;
+}
+
 /* ===== Navigation unten ===== */
 .bottom-nav {
   position: fixed;
@@ -366,16 +457,18 @@ main {
   border-top: 1px solid var(--border);
 }
 
-/* Jeder Navigationspunkt nimmt ein Drittel der Breite ein → große Touch-Fläche */
+/* Alle Navigationspunkte gleich breit → große Touch-Flächen */
 .bottom-nav a {
   flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: var(--touch);
   color: var(--text-muted);
   text-decoration: none;
-  font-size: 0.9rem;
+  /* klein genug, dass "Einstellungen" auch bei vier Punkten auf schmale Handys passt */
+  font-size: 0.8rem;
 }
 
 /* Aktive Ansicht hervorheben (app.js setzt aria-current="page") */

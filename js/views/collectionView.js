@@ -148,7 +148,11 @@ export function initCollectionView() {
 
   // Jede Änderung (auch eigene) merken. Eigene Änderungen sind schon angezeigt,
   // Karten mit Anzahl 0 verschwinden aber erst beim nächsten Öffnen der Ansicht.
-  window.addEventListener('collection-changed', () => {
+  window.addEventListener('collection-changed', (event) => {
     collectionDirty = true;
+    // Änderung von außen (Abgleich, Anmeldung …) während die Ansicht sichtbar ist → sofort neu laden
+    if (event.detail?.source !== 'collection' && !el('view-sammlung').hidden) {
+      refresh();
+    }
   });
 }

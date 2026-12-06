@@ -1,14 +1,20 @@
 // storage.js – der EINZIGE Ort, der weiß, wo und wie Daten gespeichert werden.
 // Der Rest der App ruft nur die exportierten Funktionen auf.
-// In Phase 2 wird diese Datei auf Supabase umgestellt, der Rest bleibt gleich.
 //
-// Speicherort in Phase 1: IndexedDB (Datenbank im Browser), über die Hilfsbibliothek idb.
-// Phase 2: zusätzlich Supabase (Online-Datenbank), über supabaseClient.js.
+// Speicherorte:
+// - IndexedDB (Datenbank im Browser), über die Hilfsbibliothek idb. Hier arbeitet die App immer,
+//   auch online: Das ist schnell und klappt offline.
+// - Supabase (Online-Datenbank), über remoteStore.js. Bekommt eine Kopie der Sammlung,
+//   sobald jemand angemeldet ist ("Abgleich", siehe unten).
+//
+// Wer nicht angemeldet ist, hat eine rein lokale Sammlung mit user_id 'local' (wie in Phase 1).
 
 import { openDB } from './vendor/idb.js';
-import { getSupabase } from './supabaseClient.js';
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './config.js';
-import { getCurrentUser } from './auth.js';
+import { getActiveUser } from './auth.js';
+import * as remote from './remoteStore.js';
+import {
+  planPull, planDuplicateMerge, planLocalUpload, markChanged, toServerRow, fromServerRow, MAX_QUANTITY,
+} from './logic/sync.js';
 
 const DB_NAME = 'sorcery-manager';
 // Bei jeder Änderung am Aufbau der Datenbank (neuer Store, neuer Index) wird die Version erhöht
@@ -50,6 +56,12 @@ function getDB() {
   return dbPromise;
 }
 
+// Führt alle Schreibvorgänge eines Plans in einer Transaktion aus und wartet auf das Ende.
+// operations = bereits gestartete Vorgänge (Promises) derselben Transaktion.
+async function finish(tx, operations) {
+  await Promise.all([...operations, tx.done]);
+}
+
 // ===== Kartendaten =====
 
 // Ersetzt ALLE Karten und Drucke durch die übergebenen Listen.
@@ -80,7 +92,7 @@ export async function saveCardData(cards, printings) {
   }
 
   // Scheitert ein Vorgang später (asynchron), bricht die Transaktion von selbst ab.
-  await Promise.all([...operations, tx.done]);
+  await finish(tx, operations);
 }
 
 export async function getAllCards() {
@@ -102,60 +114,76 @@ export async function countCardData() {
 
 // ===== Sammlung =====
 
-// Vorerst gibt es nur einen lokalen Nutzer.
-// In Phase 2 wird daraus die echte Nutzer-ID nach dem Login.
+// Sammlung ohne Konto (nicht angemeldet). Angemeldet gilt die echte Nutzer-ID.
 export const LOCAL_USER_ID = 'local';
 
-// Alle Sammlungseinträge des Nutzers.
+// Wessen Sammlung gerade gilt: die des angemeldeten Nutzers oder die lokale.
+function currentUserId() {
+  return getActiveUser()?.id ?? LOCAL_USER_ID;
+}
+
+// Wird die Sammlung dieses Nutzers mit dem Server abgeglichen?
+const isSynced = (userId) => userId !== LOCAL_USER_ID;
+
+// Alle Sammlungseinträge des aktuellen Nutzers (ohne gelöschte, die noch hochgeladen werden).
 export async function getCollection() {
   const db = await getDB();
-  return db.getAllFromIndex('collection', 'user_id', LOCAL_USER_ID);
+  const entries = await db.getAllFromIndex('collection', 'user_id', currentUserId());
+  return entries.filter((entry) => !entry.deleted);
 }
 
 // Ändert die Anzahl eines Drucks in der Sammlung um delta (z. B. +1 oder -1).
 // - Gibt es noch keinen Eintrag und delta > 0: neuer Eintrag mit eigener UUID.
-// - Fällt die Anzahl auf 0: Eintrag wird gelöscht.
+// - Fällt die Anzahl auf 0: Eintrag wird gelöscht. Angemeldet wird er nur als gelöscht
+//   markiert, bis das Löschen beim Server angekommen ist.
 // Liefert die neue Anzahl.
 //
 // Nachsehen und Ändern laufen in EINER Transaktion. IndexedDB arbeitet solche
 // Transaktionen nacheinander ab. So entstehen bei schnellem Doppeltipp auf "+"
 // keine zwei Einträge (Race Condition).
-//
-// Vorerst gibt es einen Eintrag pro Druck. Wenn später Zustand/Notiz bearbeitbar
-// werden, kann es mehrere Einträge pro Druck geben – dann muss das hier angepasst werden.
 export async function changeQuantity(printingId, delta) {
+  const userId = currentUserId();
+  const synced = isSynced(userId);
   const db = await getDB();
   const tx = db.transaction('collection', 'readwrite');
   const store = tx.store;
 
   try {
-    const entries = await store.index('printing_id').getAll(printingId);
-    const entry = entries.find((e) => e.user_id === LOCAL_USER_ID);
+    const entries = (await store.index('printing_id').getAll(printingId))
+      .filter((e) => e.user_id === userId);
+    // Vorhandenen Eintrag nehmen; ein gelöschter (noch nicht hochgeladener) wird wiederbelebt
+    const entry = entries.find((e) => !e.deleted) ?? entries.find((e) => e.deleted);
     const now = new Date().toISOString();
-    let newQuantity = 0;
+    const oldQuantity = entry && !entry.deleted ? entry.quantity : 0;
+    const newQuantity = Math.min(MAX_QUANTITY, Math.max(0, oldQuantity + delta));
 
-    if (entry) {
-      newQuantity = Math.max(0, entry.quantity + delta);
-      if (newQuantity === 0) {
-        await store.delete(entry.id);
+    if (newQuantity === oldQuantity) {
+      // nichts zu tun (z. B. "−" bei 0 oder "+" bei der Höchstzahl)
+    } else if (entry && newQuantity === 0) {
+      if (synced) {
+        await store.put(markChanged({ ...entry, deleted: true }, now));
       } else {
-        await store.put({ ...entry, quantity: newQuantity, updated_at: now });
+        await store.delete(entry.id);
       }
-    } else if (delta > 0) {
-      newQuantity = delta;
-      await store.add({
+    } else if (entry) {
+      const changed = { ...entry, quantity: newQuantity, deleted: false, updated_at: now };
+      await store.put(synced ? markChanged(changed, now) : changed);
+    } else {
+      const created = {
         id: crypto.randomUUID(),
-        user_id: LOCAL_USER_ID,
+        user_id: userId,
         printing_id: printingId,
         quantity: newQuantity,
         condition: null,
         note: '',
         created_at: now,
         updated_at: now,
-      });
+      };
+      await store.add(synced ? markChanged(created, now) : created);
     }
 
     await tx.done;
+    if (synced && newQuantity !== oldQuantity) requestSync();
     return newQuantity;
   } catch (error) {
     // Die Transaktion bricht bei einem Fehler von selbst ab.
@@ -165,21 +193,37 @@ export async function changeQuantity(printingId, delta) {
   }
 }
 
-// Ersetzt die komplette Sammlung des Nutzers durch die übergebenen Einträge (z. B. beim Backup-Import).
-// Die Einträge müssen fertig sein (id, printing_id, quantity usw.); user_id wird hier gesetzt.
+// Ersetzt die komplette Sammlung des aktuellen Nutzers (z. B. beim Backup-Import).
+// Die Einträge müssen fertig sein (printing_id, quantity usw.); user_id wird hier gesetzt.
+// Angemeldet: Alte Einträge werden als gelöscht markiert, neue bekommen neue IDs
+// (eine ID aus einem fremden Backup könnte schon einem anderen Nutzer gehören),
+// und alles wird beim nächsten Abgleich hochgeladen.
 // Läuft in einer Transaktion: Entweder klappt alles, oder die alte Sammlung bleibt erhalten.
 export async function replaceCollection(entries) {
+  const userId = currentUserId();
+  const synced = isSynced(userId);
+  const now = new Date().toISOString();
   const db = await getDB();
   const tx = db.transaction('collection', 'readwrite');
   const store = tx.store;
 
   const operations = [];
   try {
-    // Nur die Einträge dieses Nutzers löschen (in Phase 2 kann es mehrere geben)
-    const oldKeys = await store.index('user_id').getAllKeys(LOCAL_USER_ID);
-    oldKeys.forEach((key) => operations.push(store.delete(key)));
-    // add() statt put(): Eine doppelte ID wäre ein Fehler und bricht alles ab
-    entries.forEach((entry) => operations.push(store.add({ ...entry, user_id: LOCAL_USER_ID })));
+    const old = await store.index('user_id').getAll(userId);
+    for (const entry of old) {
+      if (!synced) {
+        operations.push(store.delete(entry.id));
+      } else if (!entry.deleted) {
+        operations.push(store.put(markChanged({ ...entry, deleted: true }, now)));
+      }
+    }
+    for (const entry of entries) {
+      const prepared = { ...entry, user_id: userId };
+      // add() statt put(): Eine doppelte ID wäre ein Fehler und bricht alles ab
+      operations.push(store.add(synced
+        ? markChanged({ ...prepared, id: crypto.randomUUID(), deleted: false }, entry.updated_at ?? now)
+        : prepared));
+    }
   } catch (error) {
     // Sofort geworfene Fehler brechen die Transaktion nicht von selbst ab (siehe saveCardData)
     try { tx.abort(); } catch { /* war schon beendet */ }
@@ -187,7 +231,8 @@ export async function replaceCollection(entries) {
     throw error;
   }
 
-  await Promise.all([...operations, tx.done]);
+  await finish(tx, operations);
+  if (synced) requestSync();
 }
 
 // ===== Verwaltungsinfos =====
@@ -218,58 +263,16 @@ export async function requestPersistentStorage() {
   return navigator.storage.persist();
 }
 
-// ===== Online-Server (Supabase) =====
+// ===== Online-Server =====
 
-// So lange warten wir höchstens auf eine Antwort des Servers.
-const SERVER_TIMEOUT_MS = 8000;
-
-// Prüft, ob die Supabase-Bibliothek geladen ist und der Server antwortet.
-// Klappt alles, kehrt die Funktion einfach zurück. Sonst wirft sie einen Fehler
-// mit verständlicher deutscher Meldung.
+// Prüft, ob der Server antwortet. Wirft sonst einen Fehler mit deutscher Meldung.
 export async function checkServerConnection() {
-  // Verbindung anlegen: wirft einen Fehler, falls die Bibliothek fehlt
-  getSupabase();
-
-  // "health" ist eine Adresse, über die Supabase nur meldet: "Ich laufe."
-  // Sie verrät nichts über Nutzer oder Daten.
-  let response;
-  try {
-    response = await fetch(`${SUPABASE_URL}/auth/v1/health`, {
-      headers: { apikey: SUPABASE_PUBLISHABLE_KEY },
-      // Nach SERVER_TIMEOUT_MS abbrechen, statt ewig zu warten
-      signal: AbortSignal.timeout(SERVER_TIMEOUT_MS),
-    });
-  } catch (error) {
-    // fetch wirft nur, wenn gar keine Antwort kam (offline, Zeitüberschreitung, Server weg)
-    if (error.name === 'TimeoutError') {
-      throw new Error('Der Server antwortet nicht (Zeitüberschreitung).');
-    }
-    throw new Error('Keine Verbindung zum Server. Bist du offline?');
-  }
-
-  if (!response.ok) {
-    throw new Error(`Der Server meldet einen Fehler (${response.status}).`);
-  }
+  await remote.checkServer();
 }
 
-// Übersetzt Fehler der Online-Datenbank in verständliches Deutsch.
-// Die Codes stammen von Postgres bzw. PostgREST (der Schnittstelle vor der Datenbank).
-function toServerError(error) {
-  if (!navigator.onLine || /Failed to fetch|NetworkError/i.test(error?.message ?? '')) {
-    return new Error('Keine Verbindung zum Server. Dafür brauchst du Internet.');
-  }
-  const messages = {
-    PGRST116: 'Der Eintrag wurde nicht gefunden.',          // 0 Zeilen statt genau 1
-    PGRST301: 'Deine Anmeldung ist abgelaufen. Bitte melde dich neu an.',
-    42501: 'Dafür fehlt dir die Berechtigung.',              // von GRANT/RLS abgelehnt
-    23514: 'Der Wert ist ungültig (zu lang oder leer).',     // CHECK-Regel der Tabelle verletzt
-  };
-  return new Error(messages[error?.code] ?? `Fehler vom Server: ${error?.message ?? 'unbekannt'}`);
-}
-
-// Liefert den angemeldeten Nutzer oder wirft einen Fehler, wenn niemand angemeldet ist.
-async function requireUser() {
-  const user = await getCurrentUser();
+// Liefert den angemeldeten Nutzer oder wirft einen Fehler.
+function requireUser() {
+  const user = getActiveUser();
   if (!user) {
     throw new Error('Du bist nicht angemeldet.');
   }
@@ -282,14 +285,8 @@ export const MAX_DISPLAY_NAME_LENGTH = 40;
 
 // Liefert das eigene Profil: { displayName }.
 export async function getMyProfile() {
-  const user = await requireUser();
-  const { data, error } = await getSupabase()
-    .from('profiles')
-    .select('display_name')
-    .eq('id', user.id)
-    .single();   // genau eine Zeile erwartet
-  if (error) throw toServerError(error);
-  return { displayName: data.display_name };
+  const profile = await remote.fetchProfile(requireUser().id);
+  return { displayName: profile.display_name };
 }
 
 // Ändert den eigenen Anzeigenamen. Liefert den gespeicherten Namen.
@@ -300,14 +297,245 @@ export async function updateDisplayName(name) {
   if (length < 1 || length > MAX_DISPLAY_NAME_LENGTH) {
     throw new Error(`Der Name muss 1 bis ${MAX_DISPLAY_NAME_LENGTH} Zeichen lang sein.`);
   }
+  return remote.updateProfileName(requireUser().id, trimmed);
+}
 
-  const user = await requireUser();
-  const { data, error } = await getSupabase()
-    .from('profiles')
-    .update({ display_name: trimmed })
-    .eq('id', user.id)
-    .select('display_name')   // geänderte Zeile zurückgeben lassen = Bestätigung
-    .single();
-  if (error) throw toServerError(error);
-  return data.display_name;
+// ===== Abgleich mit dem Server =====
+//
+// Ablauf eines Abgleichs:
+// 1. Hochladen: alle lokal geänderten Einträge (sync_pending) zum Server schicken,
+//    gelöschte dort löschen. Danach die Markierung entfernen.
+// 2. Herunterladen: den Stand vom Server holen und lokal übernehmen. So kommen Änderungen
+//    von anderen Geräten an. Lokal noch offene Änderungen werden dabei nicht überschrieben.
+// Es läuft immer nur ein Abgleich gleichzeitig.
+
+// Wartezeit nach einer Änderung, damit schnelle Tipps auf "+" gesammelt hochgeladen werden
+const SYNC_DELAY_MS = 1500;
+
+let syncTimer = null;
+let runningSync = null;    // Promise des laufenden Abgleichs
+let syncAgain = false;     // während des Abgleichs kam eine neue Anfrage
+// state: 'local' (nicht angemeldet) | 'offline' | 'syncing' | 'ok' | 'error'
+let syncStatus = { state: 'local', pending: 0, lastSyncAt: null, message: '' };
+
+// Neuen Stand merken und allen Ansichten melden.
+function setSyncStatus(changes) {
+  syncStatus = { ...syncStatus, ...changes };
+  window.dispatchEvent(new CustomEvent('sync-status', { detail: syncStatus }));
+}
+
+export function getSyncStatus() {
+  return syncStatus;
+}
+
+// Anzahl der Änderungen, die noch nicht beim Server sind (für den angemeldeten Nutzer).
+export async function countPendingChanges() {
+  const user = getActiveUser();
+  if (!user) return 0;
+  const db = await getDB();
+  const entries = await db.getAllFromIndex('collection', 'user_id', user.id);
+  return entries.filter((e) => e.sync_pending).length;
+}
+
+// Abgleich bald starten (mehrere Aufrufe kurz hintereinander ergeben nur einen Abgleich).
+export function requestSync(delayMs = SYNC_DELAY_MS) {
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => {
+    // Fehler zeigt die Statusanzeige; hier nur "abholen", damit nichts unbehandelt bleibt
+    syncNow().catch(() => {});
+  }, delayMs);
+}
+
+// Abgleich jetzt starten. Läuft schon einer, wird danach noch einmal abgeglichen.
+// Wirft einen Fehler, wenn der Abgleich scheitert (der Status zeigt ihn dann auch an).
+export function syncNow() {
+  if (runningSync) {
+    syncAgain = true;
+    return runningSync;
+  }
+  runningSync = (async () => {
+    try {
+      do {
+        syncAgain = false;
+        await runSync();
+      } while (syncAgain);
+    } finally {
+      runningSync = null;
+    }
+  })();
+  return runningSync;
+}
+
+async function runSync() {
+  const user = getActiveUser();
+  if (!user) {
+    setSyncStatus({ state: 'local', pending: 0, lastSyncAt: null, message: '' });
+    return;
+  }
+
+  const lastSyncAt = (await getMeta(`lastSyncAt:${user.id}`)) ?? null;
+  if (!navigator.onLine) {
+    setSyncStatus({ state: 'offline', pending: await countPendingChanges(), lastSyncAt, message: '' });
+    return;
+  }
+
+  setSyncStatus({ state: 'syncing', pending: await countPendingChanges(), lastSyncAt, message: '' });
+  try {
+    await pushChanges(user.id);
+    const changed = await pullChanges(user.id);
+    // Beim Zusammenführen von Duplikaten können neue offene Änderungen entstehen
+    if (await countPendingChanges() > 0) await pushChanges(user.id);
+
+    const now = new Date().toISOString();
+    await setMeta(`lastSyncAt:${user.id}`, now);
+    setSyncStatus({ state: 'ok', pending: await countPendingChanges(), lastSyncAt: now, message: '' });
+    if (changed) {
+      window.dispatchEvent(new CustomEvent('collection-changed', { detail: { source: 'sync' } }));
+    }
+  } catch (error) {
+    console.error('Abgleich fehlgeschlagen:', error);
+    setSyncStatus({ state: 'error', pending: await countPendingChanges(), lastSyncAt, message: error.message });
+    throw error;
+  }
+}
+
+// Schritt 1: offene Änderungen hochladen.
+async function pushChanges(userId) {
+  const db = await getDB();
+  const pending = (await db.getAllFromIndex('collection', 'user_id', userId))
+    .filter((entry) => entry.sync_pending);
+  if (pending.length === 0) return;
+
+  await remote.upsertCollectionRows(pending.filter((e) => !e.deleted).map(toServerRow));
+  await remote.deleteCollectionRows(pending.filter((e) => e.deleted).map((e) => e.id));
+
+  // Markierungen entfernen. Aber nur bei Einträgen, die sich während des Hochladens
+  // nicht noch einmal geändert haben (erkennbar an local_rev). Die anderen kommen beim
+  // nächsten Abgleich dran.
+  const tx = db.transaction('collection', 'readwrite');
+  const operations = [];
+  for (const sent of pending) {
+    const current = await tx.store.get(sent.id);
+    if (!current || current.local_rev !== sent.local_rev) continue;
+    operations.push(current.deleted
+      ? tx.store.delete(current.id)
+      : tx.store.put({ ...current, sync_pending: false }));
+  }
+  await finish(tx, operations);
+}
+
+// Schritt 2: Stand vom Server holen und lokal übernehmen. Liefert true, wenn sich etwas geändert hat.
+async function pullChanges(userId) {
+  const rows = await remote.fetchCollection(userId);
+
+  // Erst NACH dem Laden die Transaktion öffnen: Eine IndexedDB-Transaktion schließt sich,
+  // sobald man auf etwas anderes als IndexedDB wartet (z. B. das Netzwerk).
+  const db = await getDB();
+  const tx = db.transaction('collection', 'readwrite');
+  const store = tx.store;
+  const local = await store.index('user_id').getAll(userId);
+
+  const { put, remove } = planPull(local, rows);
+  const operations = [
+    ...put.map((entry) => store.put(entry)),
+    ...remove.map((id) => store.delete(id)),
+  ];
+  await Promise.all(operations);
+
+  // Doppelte Einträge für denselben Druck zusammenführen (siehe logic/sync.js)
+  const afterPull = await store.index('user_id').getAll(userId);
+  const merged = planDuplicateMerge(afterPull, new Date().toISOString());
+  await finish(tx, merged.map((entry) => store.put(entry)));
+
+  return put.length + remove.length + merged.length > 0;
+}
+
+// ===== Lokale Sammlung (ohne Konto) hochladen =====
+
+// Kopien in der lokalen Sammlung ohne Konto. { entries, copies }
+export async function getLocalOnlySummary() {
+  const db = await getDB();
+  const entries = await db.getAllFromIndex('collection', 'user_id', LOCAL_USER_ID);
+  return { entries: entries.length, copies: entries.reduce((sum, e) => sum + e.quantity, 0) };
+}
+
+// Vorbereitung: aktuellen Stand vom Server holen, dann zählen, was schon online ist.
+// Liefert { localCopies, onlineCopies } für die Rückfrage.
+export async function prepareLocalUpload() {
+  requireUser();
+  await syncNow();
+  const [local, online] = await Promise.all([getLocalOnlySummary(), getCollection()]);
+  return {
+    localCopies: local.copies,
+    onlineCopies: online.reduce((sum, e) => sum + e.quantity, 0),
+  };
+}
+
+// Übernimmt die lokale Sammlung in die Sammlung des angemeldeten Nutzers
+// (pro Druck gewinnt die höhere Anzahl) und lädt sie hoch.
+// Liefert { uploaded: true } oder { uploaded: false, message }. Auch wenn das Hochladen
+// scheitert (z. B. offline), ist die Übernahme auf dem Gerät erledigt und vorgemerkt.
+export async function uploadLocalCollection() {
+  const user = requireUser();
+  const db = await getDB();
+  const tx = db.transaction('collection', 'readwrite');
+  const store = tx.store;
+
+  const [localEntries, userEntries] = await Promise.all([
+    store.index('user_id').getAll(LOCAL_USER_ID),
+    store.index('user_id').getAll(user.id),
+  ]);
+  const plan = planLocalUpload(localEntries, userEntries, user.id,
+    new Date().toISOString(), () => crypto.randomUUID());
+
+  await finish(tx, [
+    ...plan.put.map((entry) => store.put(entry)),
+    ...plan.removeIds.map((id) => store.delete(id)),
+  ]);
+
+  window.dispatchEvent(new CustomEvent('collection-changed', { detail: { source: 'upload' } }));
+  try {
+    await syncNow();
+    const stillPending = await countPendingChanges();
+    return stillPending === 0
+      ? { uploaded: true }
+      : { uploaded: false, message: 'Kein Internet. Wird hochgeladen, sobald du wieder online bist.' };
+  } catch (error) {
+    return { uploaded: false, message: error.message };
+  }
+}
+
+// ===== Freunde =====
+
+// Alle anderen Nutzer mit Größe ihrer Sammlung: [{ id, displayName, entries, copies }]
+// Braucht Internet.
+export async function getFriendsOverview() {
+  const me = requireUser();
+  const [profiles, counts] = await Promise.all([remote.fetchProfiles(), remote.fetchCollectionCounts()]);
+
+  const stats = new Map();
+  for (const row of counts) {
+    const s = stats.get(row.user_id) ?? { entries: 0, copies: 0 };
+    s.entries += 1;
+    s.copies += row.quantity;
+    stats.set(row.user_id, s);
+  }
+
+  return profiles
+    .filter((profile) => profile.id !== me.id)
+    .map((profile) => ({
+      id: profile.id,
+      displayName: profile.display_name,
+      ...(stats.get(profile.id) ?? { entries: 0, copies: 0 }),
+    }));
+}
+
+// Sammlung und Name eines Freundes: { displayName, entries }. Braucht Internet.
+export async function getFriendCollection(friendId) {
+  requireUser();
+  const [profile, rows] = await Promise.all([
+    remote.fetchProfile(friendId),
+    remote.fetchCollection(friendId),
+  ]);
+  return { displayName: profile.display_name, entries: rows.map(fromServerRow) };
 }
