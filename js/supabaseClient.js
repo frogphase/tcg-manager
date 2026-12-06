@@ -4,7 +4,7 @@
 // und sie legt dabei die globale Variable "supabase" an. Nur diese Datei greift auf die
 // globale Variable zu. Der Rest der App holt sich die Verbindung per import über getSupabase().
 //
-// Benutzen dürfen das nur storage.js (Daten) und später die Login-Funktionen.
+// Benutzen dürfen das nur storage.js (Daten) und auth.js (Anmeldung).
 
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './config.js';
 
@@ -27,9 +27,10 @@ export function getSupabase() {
         persistSession: true,
         // Das Login-Token läuft nach einer Stunde ab, die Bibliothek erneuert es selbst
         autoRefreshToken: true,
-        // Einladungs- und "Passwort vergessen"-Links bringen ein Token in der Adresse mit,
-        // das die Bibliothek dort selbst ausliest (wird in Schritt 3 wichtig)
-        detectSessionInUrl: true,
+        // Keine Anmeldung über Links in der Adresse. Wir verschicken keine Mails mit Login-Links
+        // (Konten legt der Admin im Supabase-Dashboard an). Abgeschaltet verhindert das auch,
+        // dass jemand einen präparierten Link schickt, der einen in SEIN Konto einloggt.
+        detectSessionInUrl: false,
       },
     });
   }

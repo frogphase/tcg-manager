@@ -69,6 +69,54 @@
       <div class="panel">
         <h2>Online</h2>
         <p id="server-status" role="status">Server wird geprüft …</p>
+        <p id="auth-status" class="hint">Anmeldung wird geprüft …</p>
+
+        <!-- Abgemeldet: Anmeldeformular.
+             autocomplete="username"/"current-password": Der Passwort-Manager von Android
+             erkennt die Felder, kann die Daten speichern und automatisch ausfüllen. -->
+        <form id="login-form" hidden>
+          <label class="field">E-Mail
+            <input type="email" id="login-email" autocomplete="username" required>
+          </label>
+          <label class="field">Passwort
+            <input type="password" id="login-password" autocomplete="current-password"
+                   required enterkeyhint="go">
+          </label>
+          <button type="submit" id="login-button" class="button">Anmelden</button>
+          <p class="hint">Konten vergibt der Admin der App. Eine Registrierung gibt es nicht.</p>
+        </form>
+
+        <!-- Angemeldet: Profil, Passwort, Abmelden -->
+        <div id="account" hidden>
+          <form id="name-form">
+            <label class="field">Anzeigename (sehen deine Freunde)
+              <input type="text" id="display-name" maxlength="40" required autocomplete="nickname">
+            </label>
+            <button type="submit" id="name-button" class="button button-secondary">Namen speichern</button>
+          </form>
+
+          <!-- details = aufklappbarer Bereich, damit das Formular nicht dauernd Platz wegnimmt -->
+          <details id="password-details">
+            <summary>Passwort ändern</summary>
+            <form id="password-form">
+              <!-- Unsichtbares Feld mit der E-Mail: So weiß der Passwort-Manager,
+                   zu welchem Konto das neue Passwort gehört -->
+              <input type="email" id="password-username" autocomplete="username" hidden>
+              <label class="field">Aktuelles Passwort
+                <input type="password" id="password-current" autocomplete="current-password" required>
+              </label>
+              <label class="field">Neues Passwort (mindestens 8 Zeichen)
+                <input type="password" id="password-new" autocomplete="new-password"
+                       minlength="8" required>
+              </label>
+              <button type="submit" id="password-button" class="button button-secondary">Passwort ändern</button>
+            </form>
+          </details>
+
+          <button type="button" id="logout-button" class="button button-secondary">Abmelden</button>
+        </div>
+
+        <p id="account-message" class="message" role="status"></p>
       </div>
 
       <div class="panel">

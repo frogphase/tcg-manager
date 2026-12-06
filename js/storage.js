@@ -8,6 +8,7 @@
 import { openDB } from './vendor/idb.js';
 import { getSupabase } from './supabaseClient.js';
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './config.js';
+import { getCurrentUser } from './auth.js';
 
 const DB_NAME = 'sorcery-manager';
 // Bei jeder Änderung am Aufbau der Datenbank (neuer Store, neuer Index) wird die Version erhöht
@@ -249,4 +250,64 @@ export async function checkServerConnection() {
   if (!response.ok) {
     throw new Error(`Der Server meldet einen Fehler (${response.status}).`);
   }
+}
+
+// Übersetzt Fehler der Online-Datenbank in verständliches Deutsch.
+// Die Codes stammen von Postgres bzw. PostgREST (der Schnittstelle vor der Datenbank).
+function toServerError(error) {
+  if (!navigator.onLine || /Failed to fetch|NetworkError/i.test(error?.message ?? '')) {
+    return new Error('Keine Verbindung zum Server. Dafür brauchst du Internet.');
+  }
+  const messages = {
+    PGRST116: 'Der Eintrag wurde nicht gefunden.',          // 0 Zeilen statt genau 1
+    PGRST301: 'Deine Anmeldung ist abgelaufen. Bitte melde dich neu an.',
+    42501: 'Dafür fehlt dir die Berechtigung.',              // von GRANT/RLS abgelehnt
+    23514: 'Der Wert ist ungültig (zu lang oder leer).',     // CHECK-Regel der Tabelle verletzt
+  };
+  return new Error(messages[error?.code] ?? `Fehler vom Server: ${error?.message ?? 'unbekannt'}`);
+}
+
+// Liefert den angemeldeten Nutzer oder wirft einen Fehler, wenn niemand angemeldet ist.
+async function requireUser() {
+  const user = await getCurrentUser();
+  if (!user) {
+    throw new Error('Du bist nicht angemeldet.');
+  }
+  return user;
+}
+
+// ===== Profil =====
+
+export const MAX_DISPLAY_NAME_LENGTH = 40;
+
+// Liefert das eigene Profil: { displayName }.
+export async function getMyProfile() {
+  const user = await requireUser();
+  const { data, error } = await getSupabase()
+    .from('profiles')
+    .select('display_name')
+    .eq('id', user.id)
+    .single();   // genau eine Zeile erwartet
+  if (error) throw toServerError(error);
+  return { displayName: data.display_name };
+}
+
+// Ändert den eigenen Anzeigenamen. Liefert den gespeicherten Namen.
+export async function updateDisplayName(name) {
+  const trimmed = name.trim();
+  // [...text].length zählt Zeichen wie die Datenbank (ein Emoji = 1 Zeichen)
+  const length = [...trimmed].length;
+  if (length < 1 || length > MAX_DISPLAY_NAME_LENGTH) {
+    throw new Error(`Der Name muss 1 bis ${MAX_DISPLAY_NAME_LENGTH} Zeichen lang sein.`);
+  }
+
+  const user = await requireUser();
+  const { data, error } = await getSupabase()
+    .from('profiles')
+    .update({ display_name: trimmed })
+    .eq('id', user.id)
+    .select('display_name')   // geänderte Zeile zurückgeben lassen = Bestätigung
+    .single();
+  if (error) throw toServerError(error);
+  return data.display_name;
 }

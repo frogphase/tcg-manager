@@ -1,9 +1,11 @@
 // settingsView.js – Darstellung der Ansicht "Einstellungen".
 // Holt Daten nur über storage.js, weiß also nicht, wo sie liegen.
 
-import { countCardData, getMeta, requestPersistentStorage, checkServerConnection } from '../storage.js';
+import { countCardData, getMeta, requestPersistentStorage } from '../storage.js';
 import { importCardData } from '../cardImport.js';
 import { exportCollection, prepareImport, applyImport } from '../backup.js';
+import { showMessage, lockButton } from './ui.js';
+import { initAccountView } from './accountView.js';
 
 const el = (id) => document.getElementById(id);
 
@@ -13,23 +15,6 @@ const formatDate = (iso) => new Date(iso).toLocaleString('de-DE');
 // "1 Exemplar" / "3 Exemplare"; nach "mit" braucht es den Dativ: "mit 3 Exemplaren"
 const copiesText = (n) => `${formatNumber(n)} ${n === 1 ? 'Exemplar' : 'Exemplare'}`;
 const copiesTextDative = (n) => `${formatNumber(n)} ${n === 1 ? 'Exemplar' : 'Exemplaren'}`;
-
-// Meldung unter einem Button anzeigen. type: '' | 'success' | 'error'
-function showMessage(element, text, type = '') {
-  element.className = `message ${type}`.trim();
-  element.textContent = text;
-}
-
-// Button während einer Aktion sperren und beschriften; liefert eine Funktion zum Zurücksetzen.
-function lockButton(button, busyLabel) {
-  const originalLabel = button.textContent;
-  button.disabled = true;
-  button.textContent = busyLabel;
-  return () => {
-    button.disabled = false;
-    button.textContent = originalLabel;
-  };
-}
 
 // ===== Kartendaten =====
 
@@ -212,25 +197,6 @@ async function showStorageStatus() {
   }
 }
 
-// ===== Online-Server =====
-
-// Prüft die Verbindung zu Supabase und zeigt das Ergebnis an.
-async function showServerStatus() {
-  const statusEl = el('server-status');
-  statusEl.classList.remove('error', 'success');
-  statusEl.textContent = 'Server wird geprüft …';
-
-  try {
-    await checkServerConnection();
-    statusEl.classList.add('success');
-    statusEl.textContent = 'Server erreichbar ✓';
-  } catch (error) {
-    console.error('Server-Prüfung fehlgeschlagen:', error);
-    statusEl.classList.add('error');
-    statusEl.textContent = `Server nicht erreichbar: ${error.message}`;
-  }
-}
-
 // ===== Offline-Modus =====
 
 // Zeigt, ob der Service Worker angemeldet werden konnte.
@@ -263,8 +229,6 @@ export function initSettingsView(serviceWorkerReady) {
   showStorageStatus();
   showOfflineStatus(serviceWorkerReady);
 
-  showServerStatus();
-  // Neu prüfen, sobald das Handy die Verbindung verliert oder wiederbekommt
-  window.addEventListener('online', showServerStatus);
-  window.addEventListener('offline', showServerStatus);
+  // Bereich "Online": Server-Status und Anmeldung
+  initAccountView();
 }

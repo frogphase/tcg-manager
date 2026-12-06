@@ -140,6 +140,41 @@ main {
   color: var(--error);
 }
 
+/* ===== Formulare (Anmelden, Profil) ===== */
+
+/* Beschriftung über dem Eingabefeld */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 12px;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+/* font-size 16px verhindert, dass mobile Browser beim Antippen hineinzoomen */
+.field input {
+  min-height: var(--touch);
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+}
+
+/* Aufklappbarer Bereich ("Passwort ändern"): Überschrift groß genug zum Antippen */
+.panel details {
+  margin-top: 12px;
+}
+
+.panel summary {
+  padding: 12px 0;
+  color: var(--accent);
+  cursor: pointer;
+}
+
 .disclaimer {
   margin-top: 2rem;
   font-size: 0.8rem;
