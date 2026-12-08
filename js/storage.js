@@ -718,5 +718,7 @@ export async function getFriendCollection(friendId) {
     remote.fetchProfile(friendId),
     remote.fetchCollection(friendId),
   ]);
-  return { displayName: profile.display_name, entries: rows.map(fromServerRow) };
+  // Nicht rows.map(fromServerRow): map übergibt als zweiten Wert die Position (0, 1, …),
+  // fromServerRow würde sie als Tabellen-Beschreibung verstehen.
+  return { displayName: profile.display_name, entries: rows.map((row) => fromServerRow(row)) };
 }
