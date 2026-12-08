@@ -12,13 +12,12 @@ import {
   getDecks, getDeck, createDeck, updateDeck, deleteDeck,
   getAllCards, getAllPrintings, getCollection,
 } from '../storage.js';
-import {
-  checkDeck, sortDecks, problemText, isDeckable, ownedCardCounts, DECK_RULES, SECTION_LABELS,
-} from '../logic/decks.js';
+import { sortDecks, isDeckable, ownedCardCounts } from '../logic/decks.js';
 import { buildSearchEntries } from '../logic/filter.js';
 import { make } from './cardList.js';
 import { showMessage, lockButton } from './ui.js';
 import { initDeckEditor, resetEditor, setEditorState } from './deckEditor.js';
+import { deckListItem, renderCheckResult } from './deckParts.js';
 
 // Kartendaten, einmal geladen: { cardsById, printings, entries (ohne Spielmarken) }
 let cardData = null;
@@ -119,19 +118,6 @@ function setStatusWithLink(element, before, linkText, href, after) {
   element.replaceChildren(before, link, after);
 }
 
-// "Avatar 1/1 · Spellbook 41/60 · Atlas 30/30" (+ Collection, wenn nicht leer)
-function countsText(counts) {
-  const parts = [
-    `${SECTION_LABELS.avatar} ${counts.avatar}/${DECK_RULES.avatarCount}`,
-    `${SECTION_LABELS.spellbook} ${counts.spellbook}/${DECK_RULES.spellbookMin}`,
-    `${SECTION_LABELS.atlas} ${counts.atlas}/${DECK_RULES.atlasMin}`,
-  ];
-  if (counts.collection > 0) parts.push(`${SECTION_LABELS.collection} ${counts.collection}`);
-  return parts.join(' · ');
-}
-
-const problemsText = (n) => `${n} ${n === 1 ? 'Problem' : 'Probleme'}`;
-
 // ===== Liste der Decks =====
 
 async function showDeckList() {
@@ -167,28 +153,8 @@ function renderDeckList(decks, byId) {
   } else {
     setStatus(status, '');
   }
-  el('deck-list').replaceChildren(...sortDecks(decks).map((deck) => deckItem(deck, byId, hasCardData)));
-}
-
-// Ein Deck in der Liste: ganze Zeile antippbar, Name + Prüfergebnis, darunter die Zahlen
-function deckItem(deck, byId, hasCardData) {
-  const result = checkDeck(deck.cards, byId);
-
-  const nameRow = make('span', 'deck-name-row');
-  nameRow.append(make('span', 'deck-name', deck.name));
-  if (hasCardData) {
-    nameRow.append(result.valid
-      ? make('span', 'deck-badge ok', '✓ spielbereit')
-      : make('span', 'deck-badge problem', `⚠ ${problemsText(result.problems.length)}`));
-  }
-
-  const link = make('a', 'deck-link');
-  link.href = `#decks/${encodeURIComponent(deck.id)}`;
-  link.append(nameRow, make('span', 'deck-counts', countsText(result.counts)));
-
-  const item = make('li', 'deck-item');
-  item.append(link);
-  return item;
+  el('deck-list').replaceChildren(...sortDecks(decks).map((deck) =>
+    deckListItem(deck, byId, `#decks/${encodeURIComponent(deck.id)}`)));
 }
 
 async function handleCreate(event) {
@@ -280,30 +246,13 @@ function editorState() {
 
 // Kopf: Name, Zahlen, Prüfergebnis und (aufklappbar) die Probleme
 function renderDeckHead() {
-  const { cardsById } = cardData;
   el('deck-summary').textContent = currentDeck.name;
-
-  const result = checkDeck(currentDeck.cards, cardsById);
-  el('deck-counts').textContent = countsText(result.counts);
-
-  const resultEl = el('deck-check-result');
-  let problems = result.problems;
-  if (cardsById.size === 0) {
-    // Ohne Kartendaten nur die Zählregeln zeigen, nicht "unbekannte Karte" für jede Karte
-    problems = problems.filter((p) => p.type !== 'unknown-card');
-    const link = make('a', '', 'Einstellungen');
-    link.href = '#einstellungen';
-    resultEl.className = 'deck-check-result';
-    resultEl.replaceChildren('Für die vollständige Prüfung fehlen die Kartendaten. Lade sie in den ', link, '.');
-  } else if (result.valid) {
-    resultEl.className = 'deck-check-result success';
-    resultEl.textContent = '✓ spielbereit: Das Deck erfüllt alle Regeln.';
-  } else {
-    resultEl.className = 'deck-check-result problem';
-    resultEl.textContent = `⚠ ${problemsText(problems.length)}`;
-  }
-  el('deck-problems').replaceChildren(...problems.map((p) => make('li', '', problemText(p))));
-  el('deck-problems-details').hidden = problems.length === 0;
+  renderCheckResult({
+    counts: el('deck-counts'),
+    result: el('deck-check-result'),
+    problems: el('deck-problems'),
+    details: el('deck-problems-details'),
+  }, currentDeck.cards, cardData.cardsById);
 }
 
 // Formular "Name und Notiz" füllen – aber nur, wenn dort nichts Ungespeichertes steht.

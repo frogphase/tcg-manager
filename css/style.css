@@ -536,13 +536,16 @@ main {
 }
 
 /* Name des geöffneten Decks: lange Namen umbrechen */
-#deck-summary {
+#deck-summary,
+#friend-deck-summary {
   margin-bottom: 0;
   overflow-wrap: anywhere;
 }
 
 /* Kopf der Deckseite: Zahlen direkt unter dem Namen (ohne den Standardabstand von <p>) */
-#deck-counts {
+#deck-counts,
+#friend-deck-owner,
+#friend-deck-counts {
   margin: 2px 0 0;
 }
 
@@ -761,4 +764,41 @@ main {
 .bottom-nav a[aria-current="page"] {
   color: var(--accent);
   font-weight: 600;
+}
+
+/* ===== Decks von Freunden ===== */
+
+/* Überschriften "Decks von Tobi" und "Sammlung" auf der Seite eines Freundes */
+.friend-section-title {
+  margin: 20px 0 4px;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+/* Notiz des Freundes zum Deck: Zeilenumbrüche behalten */
+.deck-note {
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--border);
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* "Zum Nachbauen fehlen dir …": etwas kleiner als der Deckname */
+.friend-deck-missing {
+  margin: 12px 0 8px;
+  font-size: 0.95rem;
+}
+
+/* Anzahl im Deck rechts ("2×"), dort wo bei eigenen Decks die Buttons stehen */
+.deck-qty {
+  flex-shrink: 0;
+  min-width: 2.5em;
+  font-size: 1.05rem;
+  font-weight: 700;
+  text-align: right;
 }

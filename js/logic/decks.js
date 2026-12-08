@@ -220,6 +220,21 @@ export function problemText(problem) {
   }
 }
 
+// "Avatar 1/1 · Spellbook 41/60 · Atlas 30/30" (+ Collection, wenn nicht leer).
+// counts = Ergebnis von countSections bzw. checkDeck(...).counts
+export function deckCountsText(counts, rules = DECK_RULES) {
+  const parts = [
+    `${SECTION_LABELS.avatar} ${counts.avatar}/${rules.avatarCount}`,
+    `${SECTION_LABELS.spellbook} ${counts.spellbook}/${rules.spellbookMin}`,
+    `${SECTION_LABELS.atlas} ${counts.atlas}/${rules.atlasMin}`,
+  ];
+  if (counts.collection > 0) parts.push(`${SECTION_LABELS.collection} ${counts.collection}`);
+  return parts.join(' · ');
+}
+
+// "1 Problem" / "3 Probleme"
+export const problemCountText = (n) => `${n} ${n === 1 ? 'Problem' : 'Probleme'}`;
+
 // Höchstzahl Exemplare einer Karte im Deck (über alle Abschnitte).
 // undefined = keine Grenze bekannt (z. B. Avatare, die keine Seltenheit haben).
 export function copyLimit(card, rules = DECK_RULES) {

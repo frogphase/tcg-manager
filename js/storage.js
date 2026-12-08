@@ -722,3 +722,15 @@ export async function getFriendCollection(friendId) {
   // fromServerRow würde sie als Tabellen-Beschreibung verstehen.
   return { displayName: profile.display_name, entries: rows.map((row) => fromServerRow(row)) };
 }
+
+// Decks und Name eines Freundes: { displayName, decks }. Nur lesen, braucht Internet.
+// Die Decks werden wie beim Abgleich bereinigt (DECKS_TABLE.normalize): Daten von
+// anderen Nutzern prüfen wir, bevor die App sie benutzt.
+export async function getFriendDecks(friendId) {
+  requireUser();
+  const [profile, rows] = await Promise.all([
+    remote.fetchProfile(friendId),
+    remote.fetchDecks(friendId),
+  ]);
+  return { displayName: profile.display_name, decks: rows.map((row) => fromServerRow(row, DECKS_TABLE)) };
+}

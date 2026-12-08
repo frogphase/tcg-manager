@@ -1,26 +1,32 @@
 // friendsView.js – Ansicht "Freunde":
 // - #freunde        Liste der Freunde mit Größe ihrer Sammlung
-// - #freunde/<id>   Sammlung eines Freundes, verglichen mit meiner
+// - #freunde/<id>   Decks eines Freundes (Liste) und seine Sammlung, verglichen mit meiner
+// - #freunde/<id>/<deck>  ein Deck des Freundes (zeigt friendDeckView.js)
 // Braucht Anmeldung und Internet: Die Sammlungen der Freunde liegen nur auf dem Server.
 // Daten kommen nur über storage.js, Filtern/Vergleichen nur über logic/.
 
 import {
-  getAllCards, getAllPrintings, getCollection, getFriendsOverview, getFriendCollection,
+  getAllCards, getAllPrintings, getCollection, getFriendsOverview, getFriendCollection, getFriendDecks,
 } from '../storage.js';
 import { getActiveUser } from '../auth.js';
 import { buildSearchEntries, filterEntries } from '../logic/filter.js';
 import { quantitiesByPrinting, countOwned, totalCopies } from '../logic/stats.js';
 import { compareEntries } from '../logic/compare.js';
+import { sortDecks } from '../logic/decks.js';
 import { make, cardDetailsText, printingLabel, printingSubText } from './cardList.js';
+import { deckListItem } from './deckParts.js';
+import { initFriendDeckView, showFriendDeck, leaveFriendDeck } from './friendDeckView.js';
 
 const PAGE_SIZE = 100;
 
 let entries = null;            // alle Karten (aufbereitet), einmal geladen
+let cardsById = new Map();     // card_id → Karte (für die Regelprüfung der Decks), mit entries geladen
 let friend = null;             // { id, displayName, quantities }
 let myQuantities = new Map();  // printing_id → Anzahl (meine Sammlung)
 let expandedCardId = null;
 let visibleLimit = PAGE_SIZE;
 let currentParam = null;       // zuletzt angezeigte Freundes-ID (oder null = Liste)
+let currentSub = null;         // zuletzt angezeigte Deck-ID des Freundes (oder null)
 // Zähler gegen veraltete Antworten: Wechselt man schnell zwischen Freunden, darf eine
 // langsame alte Antwort die neue Anzeige nicht überschreiben.
 let loadToken = 0;
@@ -53,6 +59,15 @@ function showStatusWithLink(before, linkText, href, after) {
 }
 
 // ===== Liste der Freunde =====
+
+// Kartendaten einmal laden (bis neue importiert werden)
+async function loadCardData() {
+  if (!entries) {
+    const [cards, printings] = await Promise.all([getAllCards(), getAllPrintings()]);
+    cardsById = new Map(cards.map((card) => [card.id, card]));
+    entries = buildSearchEntries(cards, printings);
+  }
+}
 
 async function showFriendList() {
   const token = ++loadToken;
@@ -115,14 +130,15 @@ async function showFriendDetail(friendId) {
     el('friend-summary').textContent = '';
     el('friend-results').replaceChildren();
     el('friend-more').hidden = true;
+    el('friend-decks-title').textContent = 'Decks';
+    el('friend-deck-list').replaceChildren();
   }
   showStatus('Sammlung wird geladen …');
+  // Decks unabhängig von der Sammlung laden: Ein Fehler beim einen stört das andere nicht
+  showFriendDecks(friendId, token);
 
   try {
-    if (!entries) {
-      const [cards, printings] = await Promise.all([getAllCards(), getAllPrintings()]);
-      entries = buildSearchEntries(cards, printings);
-    }
+    await loadCardData();
     const [mine, theirs] = await Promise.all([getCollection(), getFriendCollection(friendId)]);
     if (token !== loadToken) return;
 
@@ -140,6 +156,29 @@ async function showFriendDetail(friendId) {
     if (token !== loadToken) return;
     console.error('Sammlung des Freundes konnte nicht geladen werden:', error);
     showStatus(`Sammlung konnte nicht geladen werden: ${error.message}`, 'error');
+  }
+}
+
+// Liste der Decks des Freundes. token: wie in showFriendDetail (gegen veraltete Antworten).
+async function showFriendDecks(friendId, token) {
+  const status = el('friend-decks-status');
+  status.className = 'list-status';
+  status.textContent = 'Decks werden geladen …';
+
+  try {
+    const [{ displayName, decks }] = await Promise.all([getFriendDecks(friendId), loadCardData()]);
+    if (token !== loadToken) return;
+
+    el('friend-decks-title').textContent = `Decks von ${displayName}`;
+    status.textContent = decks.length === 0 ? `${displayName} hat noch keine Decks.` : '';
+    el('friend-deck-list').replaceChildren(...sortDecks(decks).map((deck) => deckListItem(deck, cardsById,
+      `#freunde/${encodeURIComponent(friendId)}/${encodeURIComponent(deck.id)}`)));
+  } catch (error) {
+    if (token !== loadToken) return;
+    console.error('Decks des Freundes konnten nicht geladen werden:', error);
+    el('friend-deck-list').replaceChildren();
+    status.className = 'list-status error';
+    status.textContent = `Decks konnten nicht geladen werden: ${error.message}`;
   }
 }
 
@@ -234,17 +273,30 @@ function renderFriendCard(entry) {
 // ===== Start und Anzeigen =====
 
 // Wird von app.js aufgerufen, wenn die Ansicht sichtbar wird.
-// param = Freundes-ID aus der Adresse (#freunde/<id>) oder null für die Liste.
-export function showFriendsView(param) {
+// param = Freundes-ID aus der Adresse (#freunde/<id>) oder null für die Liste,
+// sub   = Deck-ID (#freunde/<id>/<deck>) oder null.
+export function showFriendsView(param, sub = null) {
   currentParam = param;
+  currentSub = sub;
   if (!getActiveUser()) {
     loadToken++;
+    leaveFriendDeck();
     el('friends-list').hidden = true;
     el('friend-detail').hidden = true;
     showStatusWithLink('Melde dich in den ', 'Einstellungen', '#einstellungen',
       ' an, um die Sammlungen deiner Freunde zu sehen.');
     return;
   }
+  if (param && sub) {
+    // Deckseite: Liste und Sammlung ausblenden, laufendes Laden dort verwerfen
+    loadToken++;
+    el('friends-list').hidden = true;
+    el('friend-detail').hidden = true;
+    el('friends-status').textContent = '';
+    showFriendDeck(param, sub);
+    return;
+  }
+  leaveFriendDeck();
   if (param) {
     showFriendDetail(param);
   } else {
@@ -268,12 +320,15 @@ export function initFriendsView() {
 
   window.addEventListener('carddata-changed', () => {
     entries = null;
+    cardsById = new Map();
   });
 
   // An- oder Abmeldung: Ansicht neu aufbauen, falls sie gerade sichtbar ist
   window.addEventListener('collection-changed', (event) => {
     if (event.detail?.source === 'auth' && !el('view-freunde').hidden) {
-      showFriendsView(currentParam);
+      showFriendsView(currentParam, currentSub);
     }
   });
+
+  initFriendDeckView();
 }

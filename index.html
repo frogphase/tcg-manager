@@ -160,6 +160,13 @@
       <div id="friend-detail" hidden>
         <a href="#freunde" class="back-link">← Alle Freunde</a>
         <p id="friend-summary" class="summary"></p>
+
+        <!-- Decks des Freundes (antippen öffnet das Deck zum Ansehen) -->
+        <h2 id="friend-decks-title" class="friend-section-title">Decks</h2>
+        <p id="friend-decks-status" class="list-status" role="status"></p>
+        <ul id="friend-deck-list" class="deck-list"></ul>
+
+        <h2 class="friend-section-title">Sammlung</h2>
         <div class="search-controls">
           <input type="search" id="friend-query" placeholder="Kartenname …"
                  aria-label="Kartenname" autocomplete="off" enterkeyhint="search">
@@ -174,6 +181,35 @@
         <p id="friend-status" class="list-status" role="status"></p>
         <ul id="friend-results" class="card-list"></ul>
         <button type="button" id="friend-more" class="button button-secondary" hidden>Weitere anzeigen</button>
+      </div>
+
+      <!-- Ein Deck eines Freundes: nur ansehen, nicht ändern (friendDeckView.js) -->
+      <div id="friend-deck-detail" hidden>
+        <!-- Ziel und Beschriftung ("← Tobis Sammlung") setzt friendDeckView.js -->
+        <a id="friend-deck-back" href="#freunde" class="back-link">← Zurück</a>
+        <p id="friend-deck-status" class="list-status" role="status"></p>
+
+        <div id="friend-deck-content" hidden>
+          <p id="friend-deck-summary" class="summary"></p>
+          <p id="friend-deck-owner" class="deck-counts"></p>
+          <p id="friend-deck-counts" class="deck-counts"></p>
+          <p id="friend-deck-check-result" class="deck-check-result"></p>
+          <details id="friend-deck-problems-details" class="deck-problems-details">
+            <summary>Probleme anzeigen</summary>
+            <ul id="friend-deck-problems" class="problem-list"></ul>
+          </details>
+          <!-- Notiz des Freundes zum Deck (nur wenn vorhanden) -->
+          <p id="friend-deck-note" class="deck-note" hidden></p>
+
+          <!-- "Könnte ich das Deck nachbauen?" -->
+          <p id="friend-deck-missing" class="summary friend-deck-missing"></p>
+
+          <button type="button" id="friend-deck-copy-button" class="button button-secondary">Deckliste kopieren</button>
+          <p id="friend-deck-copy-message" class="message" role="status"></p>
+          <textarea id="friend-deck-copy-text" class="copy-fallback" rows="8" readonly hidden
+                    aria-label="Deckliste zum Kopieren"></textarea>
+          <div id="friend-deck-sections"></div>
+        </div>
       </div>
     </section>
 

@@ -1,7 +1,8 @@
 // app.js – Startpunkt der App.
 // Schaltet zwischen den Ansichten um. Die gewählte Ansicht steht im Hash der Adresse
 // (z. B. index.html#sammlung). Vorteil: Die Zurück-Taste von Android springt zur vorherigen Ansicht.
-// Manche Ansichten haben einen Zusatz nach einem Schrägstrich, z. B. #freunde/<id> oder #decks/<id>.
+// Manche Ansichten haben einen Zusatz nach einem Schrägstrich, z. B. #freunde/<id> oder #decks/<id>,
+// manche einen zweiten: #freunde/<Freund>/<Deck>.
 //
 // Außerdem stößt app.js den Abgleich mit dem Server an (beim Start, nach dem Anmelden,
 // wenn das Netz zurückkommt und wenn die App wieder in den Vordergrund kommt).
@@ -26,14 +27,16 @@ const onShow = {
 };
 
 // Zeigt die Ansicht mit dem Namen viewName und blendet alle anderen aus.
-// param = Zusatz aus der Adresse (z. B. die ID eines Freundes) oder null.
-function showView(viewName, param) {
+// param = Zusatz aus der Adresse (z. B. die ID eines Freundes) oder null,
+// sub   = zweiter Zusatz (z. B. die ID eines Decks dieses Freundes) oder null.
+function showView(viewName, param, sub) {
   let target = document.getElementById(`view-${viewName}`);
 
   // Unbekannter Hash (z. B. Tippfehler in der Adresse) → Startansicht zeigen
   if (!target) {
     viewName = DEFAULT_VIEW;
     param = null;
+    sub = null;
     target = document.getElementById(`view-${viewName}`);
   }
 
@@ -54,24 +57,34 @@ function showView(viewName, param) {
     }
   });
 
-  onShow[viewName]?.(param);
+  onShow[viewName]?.(param, sub);
 }
 
-// Liest den Hash aus der Adresse: "#freunde/abc" → { view: 'freunde', param: 'abc' }
-function currentRoute() {
-  const [view, param] = location.hash.slice(1).split('/');
-  let decoded = null;
+// Einen Zusatz aus der Adresse entschlüsseln ("%20" → Leerzeichen). Fehlt er → null.
+function decodePart(part) {
   try {
-    decoded = param ? decodeURIComponent(param) : null;
+    return part ? decodeURIComponent(part) : null;
   } catch {
-    // kaputte Kodierung in der Adresse: Zusatz ignorieren
+    return null;   // kaputte Kodierung in der Adresse: Zusatz ignorieren
   }
-  return { view: view || DEFAULT_VIEW, param: decoded };
+}
+
+// Liest den Hash aus der Adresse:
+// "#freunde/abc"     → { view: 'freunde', param: 'abc', sub: null }
+// "#freunde/abc/xyz" → { view: 'freunde', param: 'abc', sub: 'xyz' }
+function currentRoute() {
+  const [view, param, sub] = location.hash.slice(1).split('/');
+  const decodedParam = decodePart(param);
+  return {
+    view: view || DEFAULT_VIEW,
+    param: decodedParam,
+    sub: decodedParam ? decodePart(sub) : null,
+  };
 }
 
 function showCurrentRoute() {
-  const { view, param } = currentRoute();
-  showView(view, param);
+  const { view, param, sub } = currentRoute();
+  showView(view, param, sub);
 }
 
 // Bei jedem Wechsel des Hashes (Klick auf Navigation oder Zurück-Taste) neu anzeigen
