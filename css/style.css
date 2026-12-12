@@ -829,3 +829,74 @@ main {
   font-weight: 700;
   text-align: right;
 }
+
+/* ===== Großansicht eines Kartenbilds (imageViewer.js) ===== */
+/* Wichtig: display nur bei [open] setzen. Ein geschlossener <dialog> muss unsichtbar bleiben,
+   und "display: flex" ohne [open] würde ihn dauerhaft anzeigen. */
+.image-viewer {
+  width: 100vw;
+  height: 100dvh;          /* dvh: echte sichtbare Höhe auf dem Handy (ohne Adressleiste) */
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: var(--gap);
+  border: none;
+  background: rgba(0, 0, 0, 0.92);
+  color: var(--text);
+}
+
+.image-viewer[open] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.image-viewer::backdrop {
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.image-viewer-img {
+  /* So groß wie möglich, ohne das Seitenverhältnis zu verzerren
+     (Sites sind quer, alle anderen Karten hochkant) */
+  max-width: 100%;
+  max-height: calc(100dvh - 140px);
+  object-fit: contain;
+  border-radius: 12px;
+}
+
+/* Das kleine Vorschaubild ist hochgerechnet unscharf: leicht abgedunkelt zeigen, bis das große da ist */
+.image-viewer-img.is-preview {
+  width: min(100%, 420px);
+  opacity: 0.6;
+}
+
+.image-viewer-caption {
+  margin: 0;
+  text-align: center;
+}
+
+.image-viewer-status {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.image-viewer-status:empty {
+  display: none;
+}
+
+.image-viewer-close {
+  position: absolute;
+  top: calc(8px + env(safe-area-inset-top));
+  right: 8px;
+  width: var(--touch);
+  height: var(--touch);
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 1.3rem;
+  cursor: pointer;
+}

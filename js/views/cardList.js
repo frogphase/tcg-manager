@@ -4,6 +4,7 @@
 import { changeQuantity } from '../storage.js';
 import { countOwned } from '../logic/stats.js';
 import { imageUrl } from '../cardImages.js';
+import { openImageViewer } from './imageViewer.js';
 
 // Element mit Klasse und Text erzeugen (Text per textContent → Schutz vor XSS)
 export function make(tag, className, text) {
@@ -40,10 +41,12 @@ export function printingSubText(printing) {
   return [productLabel(printing.product), printing.artist].filter(Boolean).join(' · ');
 }
 
-// Kleines Kartenbild eines Drucks. Ist ein Button, damit es sich später antippen lässt.
+// Kleines Kartenbild eines Drucks. Antippen öffnet die Großansicht.
 // Ohne Bild (oder wenn es nicht lädt) bleibt eine neutrale Fläche stehen,
 // damit die Zeilen gleich ausgerichtet sind.
-export function renderPrintingThumb(printing, label) {
+//   label    = Beschriftung des Drucks, z. B. "Alpha · Foil"
+//   cardName = Kartenname für die Beschriftung der Großansicht
+export function renderPrintingThumb(printing, label, cardName) {
   const button = make('button', 'printing-thumb');
   button.type = 'button';
   const url = imageUrl(printing, 'small');
@@ -70,6 +73,11 @@ export function renderPrintingThumb(printing, label) {
   img.src = url;
 
   button.setAttribute('aria-label', `Bild ansehen: ${label}`);
+  button.addEventListener('click', () => openImageViewer({
+    smallUrl: url,
+    largeUrl: imageUrl(printing, 'large'),
+    caption: `${cardName} – ${label}`,
+  }));
   button.append(img);
   return button;
 }
@@ -177,7 +185,7 @@ function renderPrintings(entry, badge, { quantities, source, onChange }) {
 
     const controls = make('div', 'qty-controls');
     controls.append(minus, qty, plus);
-    row.append(renderPrintingThumb(printing, label), info, controls);
+    row.append(renderPrintingThumb(printing, label, entry.card.name), info, controls);
     list.append(row);
   }
 

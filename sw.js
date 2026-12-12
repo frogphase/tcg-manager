@@ -49,6 +49,7 @@ const APP_FILES = [
   './js/views/settingsView.js',
   './js/views/accountView.js',
   './js/views/ui.js',
+  './js/views/imageViewer.js',
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',
