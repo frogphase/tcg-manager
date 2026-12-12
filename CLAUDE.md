@@ -64,7 +64,7 @@ Alles, was wir jetzt bauen, soll den späteren Umstieg auf Phase 2 einfach mache
 6. PWA: offline nutzbar, installierbar
 
 **Danach:**
-- Kartenbilder (selbst gehostet, siehe „Kartendaten“)
+- Kartenbilder (über Kairos Archive, siehe „Kartendaten“)
 - Set-Fortschritt („Was fehlt mir noch?“)
 - Wunschliste
 - Tauschliste (Vorbereitung für Phase 2)
@@ -80,12 +80,15 @@ Alles, was wir jetzt bauen, soll den späteren Umstieg auf Phase 2 einfach mache
 - Quelle: offizielle Sorcery-API `https://api.sorcerytcg.com/api/cards` (ein Abruf liefert alle Karten, CORS erlaubt, max. 30 Abrufe/Minute).
 - Die API nicht live bei jeder Suche abfragen: Daten importieren, lokal speichern, gelegentlich per Button aktualisieren.
 - Die API-Felder können sich ändern: Nur `cardImport.js` kennt das API-Format und wandelt es in unser eigenes Format um.
-- **Kartenbilder (recherchiert 2026-12-12):** Die API liefert keine Bilder. Laut API-Startseite („Host images yourself“) darf das private CDN des Verlags (cloudfront.net) **nicht** eingebunden werden; stattdessen sollen die Bilder aus dem offiziellen öffentlichen Ordner heruntergeladen und **selbst gehostet** werden:
-  https://drive.google.com/drive/folders/17IrJkRGmIU9fDSTU2JQEU9JlFzb5liLJ
-  - Ein PNG pro Druck (ca. 500 KB). Dateiname = `slug` des Drucks aus der API, z. B. `001-abundance-b-s.png`.
-  - Wir verkleinern sie selbst (WebP) und liefern sie über GitHub Pages aus. Sie kommen **nicht** in `APP_FILES`, sondern werden vom Service Worker bei Bedarf zwischengespeichert.
-  - In der App sichtbar vermerken: „Kartenbilder © Erik's Curiosa Limited“.
-  - Alternative, falls nötig: Kairos Archive (Fan-Projekt) erlaubt das Einbinden seiner Bilder mit Nennung von Erik's Curiosa.
+- **Kartenbilder (entschieden 2026-12-12): über Kairos Archive.** Die offizielle API liefert keine Bilder, und ihr privates CDN (cloudfront.net) darf **nicht** eingebunden werden.
+  - Quelle: Kairos Archive (https://kairosarchive.net, Fan-Projekt). Es hostet die Bilder selbst und erlaubt das Einbinden mit Nennung von Erik's Curiosa. CORS erlaubt, Bild-Adressen sind dauerhaft, Verfügbarkeit „best effort“.
+  - Bildadresse: `https://api.kairosarchive.net/images/<printing_id>.<image_hash>.<small|normal|large>.webp` (small 146 px ≈ 10 KB, normal 488 px ≈ 70 KB, large 672 px ≈ 100 KB).
+  - Zuordnung: Die Datei `https://api.kairosarchive.net/v3/registry.json` (≈ 7 MB) enthält pro Druck denselben `slug` wie die offizielle API, dazu `printing_id` und `image_hash`. Nur `cardImport.js` kennt dieses Format und speichert pro Druck nur das Bild-Kürzel.
+  - Nur **eine** Funktion baut Bildadressen. So lässt sich die Quelle später austauschen.
+  - Bilder kommen **nicht** in `APP_FILES`; der Service Worker speichert sie bei Bedarf zwischen.
+  - In der App sichtbar vermerken: „Kartenbilder © Erik's Curiosa Limited, bereitgestellt über Kairos Archive“.
+  - Ausweichlösung, falls Kairos verschwindet: Der Verlag stellt die Bilder in einem offiziellen öffentlichen Ordner bereit („Host images yourself“ auf der API-Startseite), ein PNG pro Druck (≈ 500 KB), Dateiname = `slug` des Drucks. Dann selbst verkleinern (WebP) und über GitHub Pages hosten (≈ 3200 Bilder, Standard und Foil sind verschiedene Bilder).
+    https://drive.google.com/drive/folders/17IrJkRGmIU9fDSTU2JQEU9JlFzb5liLJ
 - Nutzungsbedingungen (sorcerytcg.com/community-use): App bleibt kostenlos, ohne Bezahlschranke, kein Sorcery-Logo, und sie wird sichtbar als inoffiziell gekennzeichnet, z. B. „Inoffizielles Fan-Projekt. Sorcery: Contested Realm ist eine Marke von Erik's Curiosa Limited.“
 
 ## Ordnerstruktur
