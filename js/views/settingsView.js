@@ -58,7 +58,12 @@ async function handleCardImportClick() {
     if (result.skipped > 0) {
       text += ` ${formatNumber(result.skipped)} fehlerhafte Einträge wurden übersprungen.`;
     }
-    showMessage(messageEl, text, 'success');
+    text += ` Bilder für ${formatNumber(result.imageCount)} Drucke.`;
+    if (result.imageError) {
+      // Kein stiller Fehler: Karten sind gespeichert, nur die Bilder-Zuordnung ist nicht aktuell
+      text += ` Bilder konnten nicht aktualisiert werden: ${result.imageError}`;
+    }
+    showMessage(messageEl, text, result.imageError ? 'error' : 'success');
 
     // Signal an andere Ansichten (z. B. Suche): Kartendaten haben sich geändert
     window.dispatchEvent(new CustomEvent('carddata-changed'));
