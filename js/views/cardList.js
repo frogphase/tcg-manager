@@ -19,7 +19,7 @@ const ELEMENT_LABELS = { None: 'Ohne Element' };
 export const elementLabel = (element) => ELEMENT_LABELS[element] ?? element;
 
 // "PreconstructedDeck" → "Preconstructed Deck"
-const productLabel = (product) => product?.replace(/([a-z])([A-Z])/g, '$1 $2');
+export const productLabel = (product) => product?.replace(/([a-z])([A-Z])/g, '$1 $2');
 
 // Zweite Zeile einer Karte: Typ · Seltenheit · Element(e) · Kosten (nur was vorhanden ist)
 export function cardDetailsText(card) {

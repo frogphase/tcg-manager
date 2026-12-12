@@ -7,6 +7,7 @@ import { buildSearchEntries, getFilterOptions, filterEntries } from '../logic/fi
 import { quantitiesByPrinting } from '../logic/stats.js';
 import { renderCardItem, make, elementLabel } from './cardList.js';
 import { fillSelect } from './ui.js';
+import { initQuickAddView, showQuickAddView } from './quickAddView.js';
 
 const PAGE_SIZE = 100; // so viele Treffer auf einmal anzeigen
 
@@ -129,7 +130,23 @@ function showEmptyState() {
 // ===== Start und Anzeigen =====
 
 // Wird von app.js aufgerufen, wenn die Ansicht sichtbar wird.
-export function showSearchView() {
+//   param = 'erfassen' → Reiter "Erfassen" (Schnellerfassung), sonst Reiter "Suchen"
+export function showSearchView(param) {
+  const showQuickAdd = param === 'erfassen';
+
+  // Aktiven Reiter markieren (aria-current="page": auch für Screenreader)
+  const activeTab = el(showQuickAdd ? 'search-tab-quick' : 'search-tab-search');
+  const otherTab = el(showQuickAdd ? 'search-tab-search' : 'search-tab-quick');
+  activeTab.setAttribute('aria-current', 'page');
+  otherTab.removeAttribute('aria-current');
+
+  el('search-panel').hidden = showQuickAdd;
+  el('quick-add-panel').hidden = !showQuickAdd;
+  if (showQuickAdd) {
+    showQuickAddView();
+    return;
+  }
+
   // Nur neu laden, wenn sich die Sammlung anderswo geändert hat
   if (collectionDirty && entries.length > 0) {
     reloadQuantities();
@@ -137,6 +154,8 @@ export function showSearchView() {
 }
 
 export function initSearchView() {
+  initQuickAddView();   // Reiter "Erfassen" gehört zu dieser Ansicht
+
   // Bei jeder Änderung an Suchfeld oder Filtern: wieder bei den ersten 100 Treffern anfangen
   const onFilterChange = () => {
     visibleLimit = PAGE_SIZE;
@@ -156,11 +175,11 @@ export function initSearchView() {
   window.addEventListener('carddata-changed', loadData);
 
   // Signal: Sammlung wurde geändert. Eigene Änderungen sind schon angezeigt.
-  // Kommt die Änderung von außen (andere Ansicht, Abgleich, Anmeldung) und die Suche ist
-  // gerade sichtbar, sofort neu laden; sonst beim nächsten Anzeigen.
+  // Kommt die Änderung von außen (andere Ansicht, Reiter "Erfassen", Abgleich, Anmeldung) und
+  // der Reiter "Suchen" ist gerade sichtbar, sofort neu laden; sonst beim nächsten Anzeigen.
   window.addEventListener('collection-changed', (event) => {
     if (event.detail?.source === 'search') return;
-    if (!el('view-suche').hidden && entries.length > 0) {
+    if (!el('view-suche').hidden && !el('search-panel').hidden && entries.length > 0) {
       reloadQuantities();
     } else {
       collectionDirty = true;

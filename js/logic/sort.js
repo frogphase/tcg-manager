@@ -51,6 +51,10 @@ export function compareElements(a, b) {
 // Reihenfolge der Finishes. Auch hier nur die Sortierung, unbekannte Werte hinten.
 const finishRank = rankIn(['Standard', 'Foil', 'Rainbow']);
 
+export function sortFinishes(finishes) {
+  return [...finishes].sort((a, b) => finishRank(a) - finishRank(b) || compareText(a, b));
+}
+
 // Sortiert die Drucke einer Karte: nach Set (Set-Code = zeitlich), dann Finish,
 // dann Produkt, dann Slug (unterscheidet Varianten wie foot_soldier_1/_2/_3).
 export function sortPrintings(printings) {

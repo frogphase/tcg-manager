@@ -1164,3 +1164,120 @@ a.tab {
   margin-bottom: 0;
   padding-bottom: 4px;
 }
+
+/* ===== Schnellerfassung (Reiter "Erfassen", quickAddView.js) ===== */
+
+/* Bestätigung nach dem Hinzufügen. Feste Mindesthöhe, damit die Liste darunter nicht springt. */
+.quick-add-feedback {
+  min-height: 1.4em;
+  margin: 4px 0;
+  font-weight: 600;
+}
+
+.quick-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Eine Trefferzeile: links Name und Zusatz, rechts die "+"-Buttons */
+.quick-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+/* Diese Zeile fügt die Enter-Taste hinzu: Markierung am linken Rand */
+.quick-row.is-enter-target {
+  padding-left: 8px;
+  border-left: 3px solid var(--accent);
+}
+
+.quick-info {
+  flex: 1;
+  min-width: 0;   /* lange Namen dürfen umbrechen, statt die Buttons hinauszuschieben */
+}
+
+.quick-name {
+  font-weight: 600;
+}
+
+.quick-sub {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+/* Mehrere beschriftete Buttons dürfen in die nächste Zeile umbrechen */
+.quick-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: 65%;
+}
+
+/* Großes "+" in der Akzentfarbe: die wichtigste Touch-Fläche dieser Ansicht */
+.quick-plus {
+  min-width: calc(var(--touch) + 8px);
+  min-height: var(--touch);
+  padding: 0 10px;
+  border: none;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #1c1a17;
+  font: inherit;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;   /* kein Warten auf einen möglichen Doppeltipp-Zoom */
+}
+
+/* Beschrifteter Button ("+ Alpha"), wenn es mehrere passende Drucke gibt */
+.quick-plus-labeled {
+  font-size: 0.9rem;
+}
+
+/* Besitz-Anzahl im beschrifteten Button */
+.quick-owned {
+  opacity: 0.7;
+  font-weight: 600;
+}
+
+/* Verlauf "Zuletzt erfasst" */
+.quick-history {
+  margin-top: 24px;
+}
+
+.quick-history-title {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 1rem;
+}
+
+.quick-history-count {
+  margin: 4px 0 8px;
+  font-weight: 600;
+}
+
+/* "Rückgängig": zweitrangig, darum als Umriss statt gefüllt */
+.quick-undo {
+  min-height: var(--touch);
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.quick-undo:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}

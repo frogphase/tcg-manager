@@ -1,7 +1,7 @@
 // filter.js – reine Funktionen für die Kartensuche.
 // Kein Zugriff auf Anzeige oder Speicher: Daten rein, Ergebnis raus.
 
-import { compareText, sortByName, sortRarities, sortPrintings } from './sort.js';
+import { compareText, sortByName, sortRarities, sortPrintings, sortFinishes } from './sort.js';
 
 // Macht Text vergleichbar: Kleinbuchstaben, Akzente entfernt ("Brocéliande" → "broceliande", "Maelström" → "maelstrom").
 // normalize('NFD') zerlegt z. B. "é" in "e" + Akzentzeichen, die Regex entfernt die Akzentzeichen.
@@ -45,14 +45,18 @@ export function buildSearchEntries(cards, printings) {
   return sortByName(entries, (entry) => entry.card.name);
 }
 
-// Ermittelt aus den Daten, welche Sets, Seltenheiten und Elemente es gibt.
+// Ermittelt aus den Daten, welche Sets, Seltenheiten, Elemente, Kartenarten und Finishes es gibt.
 export function getFilterOptions(entries) {
   const sets = new Map();
   const rarities = new Set();
   const elements = new Set();
   const categories = new Set();
+  const finishes = new Set();
 
   for (const entry of entries) {
+    entry.printings.forEach((printing) => {
+      if (printing.finish) finishes.add(printing.finish);
+    });
     entry.sets.forEach((set) => sets.set(set.code, set.name));
     if (entry.card.rarity) rarities.add(entry.card.rarity);
     if (entry.card.category) categories.add(entry.card.category);
@@ -66,6 +70,7 @@ export function getFilterOptions(entries) {
     rarities: sortRarities(rarities),
     elements: [...elements].sort(compareText),
     categories: [...categories].sort(compareText),   // Kartenart: Avatar, Site, Spell …
+    finishes: sortFinishes(finishes),                // Standard, Foil, Rainbow
   };
 }
 

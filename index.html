@@ -27,20 +27,55 @@
   <main>
     <!-- Jede Ansicht ist eine section. app.js blendet alle außer der aktiven aus (Attribut "hidden"). -->
     <section id="view-suche" data-title="Suche">
-      <div class="search-controls">
-        <!-- enterkeyhint: Android-Tastatur zeigt eine Lupe statt "Enter" -->
-        <input type="search" id="search-query" placeholder="Kartenname …"
-               aria-label="Kartenname" autocomplete="off" enterkeyhint="search">
-        <div class="filter-row">
-          <select id="filter-set" aria-label="Set"></select>
-          <select id="filter-rarity" aria-label="Seltenheit"></select>
-          <select id="filter-element" aria-label="Element"></select>
+      <!-- Reiter als Links: Sie ändern die Adresse, so funktioniert die Zurück-Taste -->
+      <nav class="tabs tabs-2" aria-label="Suche oder Erfassen">
+        <a href="#suche" class="tab" id="search-tab-search">Suchen</a>
+        <a href="#suche/erfassen" class="tab" id="search-tab-quick">Erfassen</a>
+      </nav>
+
+      <!-- Reiter "Suchen": alle Karten durchsuchen und filtern -->
+      <div id="search-panel">
+        <div class="search-controls">
+          <!-- enterkeyhint: Android-Tastatur zeigt eine Lupe statt "Enter" -->
+          <input type="search" id="search-query" placeholder="Kartenname …"
+                 aria-label="Kartenname" autocomplete="off" enterkeyhint="search">
+          <div class="filter-row">
+            <select id="filter-set" aria-label="Set"></select>
+            <select id="filter-rarity" aria-label="Seltenheit"></select>
+            <select id="filter-element" aria-label="Element"></select>
+          </div>
         </div>
+
+        <p id="search-status" class="list-status" role="status">Wird geladen …</p>
+        <ul id="search-results" class="card-list"></ul>
+        <button type="button" id="search-more" class="button button-secondary" hidden>Weitere anzeigen</button>
       </div>
 
-      <p id="search-status" class="list-status" role="status">Wird geladen …</p>
-      <ul id="search-results" class="card-list"></ul>
-      <button type="button" id="search-more" class="button button-secondary" hidden>Weitere anzeigen</button>
+      <!-- Reiter "Erfassen" (#suche/erfassen): Kartenstapel schnell in die Sammlung eintragen -->
+      <div id="quick-add-panel" hidden>
+        <!-- Formular, damit die Enter-Taste der Tastatur ein "submit" auslöst -->
+        <form id="quick-add-form" class="search-controls" autocomplete="off">
+          <div class="filter-row filter-row-2">
+            <select id="quick-add-set" aria-label="Set"></select>
+            <select id="quick-add-finish" aria-label="Finish"></select>
+          </div>
+          <!-- spellcheck/autocapitalize aus: Die Tastatur soll "pathf" nicht in "Path" verbessern -->
+          <input type="search" id="quick-add-query" placeholder="Kartenname, z. B. „3 pathf“"
+                 aria-label="Kartenname, optional mit Anzahl davor" autocomplete="off"
+                 autocapitalize="off" spellcheck="false" enterkeyhint="go">
+        </form>
+
+        <p id="quick-add-feedback" class="quick-add-feedback" role="status"></p>
+        <p id="quick-add-status" class="list-status"></p>
+        <ul id="quick-add-results" class="quick-list"></ul>
+
+        <!-- Verlauf dieser Sitzung (nur im Arbeitsspeicher), jede Eingabe lässt sich zurücknehmen -->
+        <section id="quick-history" class="quick-history" aria-labelledby="quick-history-title" hidden>
+          <h2 id="quick-history-title" class="quick-history-title">Zuletzt erfasst</h2>
+          <p id="quick-history-count" class="quick-history-count"></p>
+          <ul id="quick-history-list" class="quick-list"></ul>
+        </section>
+      </div>
     </section>
 
     <section id="view-sammlung" data-title="Meine Sammlung" hidden>
