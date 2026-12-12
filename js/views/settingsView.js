@@ -6,6 +6,7 @@ import { importCardData } from '../cardImport.js';
 import { exportBackup, prepareImport, applyImport } from '../backup.js';
 import { showMessage, lockButton } from './ui.js';
 import { initAccountView } from './accountView.js';
+import { IMAGE_CREDIT } from '../cardImages.js';
 
 const el = (id) => document.getElementById(id);
 
@@ -246,6 +247,7 @@ async function showOfflineStatus(serviceWorkerReady) {
 // Wird einmal beim Start der App aufgerufen.
 // serviceWorkerReady = Promise aus registerServiceWorker() (pwa.js)
 export function initSettingsView(serviceWorkerReady) {
+  el('image-credit').textContent = IMAGE_CREDIT;
   el('import-button').addEventListener('click', handleCardImportClick);
   el('export-button').addEventListener('click', handleExportClick);
   // Der sichtbare Button öffnet das unsichtbare Datei-Feld

@@ -236,6 +236,11 @@ main {
   color: var(--text-muted);
 }
 
+/* Zweiter Hinweis direkt darunter: ohne großen Abstand */
+.disclaimer-follow {
+  margin-top: 0.5rem;
+}
+
 /* ===== Suche ===== */
 .search-controls {
   display: flex;
