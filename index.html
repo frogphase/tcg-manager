@@ -73,13 +73,14 @@
 
       <!-- Ein einzelnes Set (#sammlung/sets/<Set-Code>): Sammelordner und Liste -->
       <div id="set-detail" hidden>
+        <!-- Kompakter Kopf (eine Zeile), damit im Ordner 12 Karten auf den Bildschirm passen -->
         <div class="set-detail-head">
           <a href="#sammlung/sets" class="back-link">← Sets</a>
           <h2 id="set-detail-name" class="set-detail-name"></h2>
+          <span id="set-detail-summary" class="set-detail-summary"></span>
         </div>
         <p id="set-detail-status" class="list-status" role="status"></p>
         <div id="set-detail-content" hidden>
-          <p id="set-detail-summary" class="set-detail-summary"></p>
           <progress id="set-detail-progress" class="set-progress" max="1" value="0"></progress>
 
           <div class="tabs tabs-2" role="tablist">

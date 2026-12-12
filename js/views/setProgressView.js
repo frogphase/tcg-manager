@@ -6,8 +6,16 @@
 import { getAllCards, getAllPrintings, getCollection } from '../storage.js';
 import { buildSearchEntries } from '../logic/filter.js';
 import { quantitiesByPrinting } from '../logic/stats.js';
-import { listSets, cardsOfSet, progressOfSet, setProgress, percent } from '../logic/sets.js';
+import {
+  listSets, cardsOfSet, progressOfSet, setProgress, percent,
+  ownedInSet, displayPrinting, sortSetCards, pageOf,
+} from '../logic/sets.js';
+import { imageUrl } from '../cardImages.js';
 import { make } from './cardList.js';
+import { openImageViewer } from './imageViewer.js';
+
+const BINDER_PAGE_SIZE = 12;   // 3 × 4 Fächer wie eine Sammelordner-Seite
+const SWIPE_MIN_PX = 50;       // so weit muss man waagerecht wischen, damit umgeblättert wird
 
 let entries = [];             // alle Karten (aufbereitet)
 let quantities = new Map();   // printing_id → Anzahl
@@ -19,6 +27,8 @@ let currentSetCode = null;    // null = Übersicht
 let isVisible = false;
 let loadToken = 0;            // verhindert, dass eine ältere, langsamere Ladung eine neuere überschreibt
 let activeTab = 'binder';     // 'binder' (Ordner) oder 'list'
+let binderSort = 'name';      // Sortierung im Ordner: 'name', 'rarity', 'element'
+const binderPages = new Map();   // Set-Code → aufgeschlagene Seite (ab 0), bleibt beim Wechseln erhalten
 
 const el = (id) => document.getElementById(id);
 const formatNumber = (n) => n.toLocaleString('de-DE');
@@ -116,6 +126,7 @@ function renderDetail() {
   const statusEl = el('set-detail-status');
   if (!set) {
     el('set-detail-name').textContent = 'Set nicht gefunden';
+    el('set-detail-summary').textContent = '';
     el('set-detail-content').hidden = true;
     showStatus(statusEl, entries.length === 0
       ? 'Keine Kartendaten vorhanden. Lade sie in den Optionen.'
@@ -148,6 +159,120 @@ function showTab(tab) {
     button.setAttribute('aria-selected', String(selected));
     el(button.getAttribute('aria-controls')).hidden = !selected;
   }
+  if (tab === 'binder') renderBinder();
+}
+
+// ===== Sammelordner =====
+
+function sortedSetCards() {
+  return sortSetCards(getSetCards(currentSetCode), binderSort);
+}
+
+// Zeigt die aufgeschlagene Seite: 12 Fächer, Seitenzahl, Blätter-Buttons.
+function renderBinder() {
+  const sorted = sortedSetCards();
+  const { items, page, pageCount } = pageOf(sorted, binderPages.get(currentSetCode) ?? 0, BINDER_PAGE_SIZE);
+  binderPages.set(currentSetCode, page);   // pageOf() holt ungültige Seiten in den gültigen Bereich
+
+  el('binder-grid').replaceChildren(...items.map(renderBinderSlot));
+  el('binder-page-label').textContent = `Seite ${page + 1} / ${pageCount}`;
+  el('binder-prev').disabled = page === 0;
+  el('binder-next').disabled = page >= pageCount - 1;
+
+  prefetchPage(sorted, page + 1);
+}
+
+// Ein Fach: Kartenbild (blass, wenn es mir fehlt) und "×2", wenn ich mehrere habe.
+function renderBinderSlot(setCard) {
+  const name = setCard.card.name;
+  const owned = ownedInSet(setCard, quantities);
+  const slot = make('button', owned > 0 ? 'binder-slot' : 'binder-slot is-missing');
+  slot.type = 'button';
+  slot.setAttribute('aria-label', owned > 0 ? `${name}: ${owned} in meiner Sammlung` : `${name}: fehlt mir`);
+
+  // Ersatz, wenn es kein Bild gibt oder es nicht lädt (z. B. offline und nie angesehen)
+  const placeholder = () => make('span', 'binder-placeholder', name);
+  const url = imageUrl(displayPrinting(setCard, quantities), 'small');
+  if (url) {
+    const img = document.createElement('img');
+    img.crossOrigin = 'anonymous';   // für den Offline-Speicher, siehe cardList.js
+    img.decoding = 'async';
+    img.alt = '';
+    img.addEventListener('error', () => img.replaceWith(placeholder()));
+    img.src = url;
+    slot.append(img);
+  } else {
+    slot.append(placeholder());
+  }
+
+  if (owned > 1) slot.append(make('span', 'binder-count', `×${owned}`));
+  slot.addEventListener('click', () => openBinderCard(setCard));
+  return slot;
+}
+
+// Lädt die Bilder der nächsten Seite schon vorab, damit das Umblättern flüssig ist
+// (je ca. 10 KB; der Service Worker speichert sie gleich für offline).
+function prefetchPage(sorted, page) {
+  const next = pageOf(sorted, page, BINDER_PAGE_SIZE);
+  if (next.page !== page) return;   // es gibt keine nächste Seite
+  for (const setCard of next.items) {
+    const url = imageUrl(displayPrinting(setCard, quantities), 'small');
+    if (url) {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.src = url;
+    }
+  }
+}
+
+function turnPage(delta) {
+  binderPages.set(currentSetCode, (binderPages.get(currentSetCode) ?? 0) + delta);
+  renderBinder();
+}
+
+// Antippen eines Fachs: Großansicht
+function openBinderCard(setCard) {
+  const printing = displayPrinting(setCard, quantities);
+  const setName = setCard.sets[0]?.name ?? '';
+  openImageViewer({
+    smallUrl: imageUrl(printing, 'small'),
+    largeUrl: imageUrl(printing, 'large'),
+    caption: `${setCard.card.name} – ${setName}`,
+  });
+}
+
+// Wischen nach links/rechts blättert um. Pointer-Events funktionieren für Finger und Maus.
+function initSwipe(grid) {
+  let start = null;
+  let swiped = false;
+
+  grid.addEventListener('pointerdown', (event) => {
+    start = { x: event.clientX, y: event.clientY };
+  });
+  grid.addEventListener('pointercancel', () => {
+    start = null;
+  });
+  grid.addEventListener('pointerup', (event) => {
+    if (!start) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    start = null;
+    // Nur deutlich waagerechte Bewegungen zählen; senkrecht ist Scrollen
+    if (Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    const delta = dx < 0 ? 1 : -1;   // nach links wischen = nächste Seite
+    const page = binderPages.get(currentSetCode) ?? 0;
+    if (page + delta < 0 || el(delta > 0 ? 'binder-next' : 'binder-prev').disabled) return;
+    swiped = true;
+    setTimeout(() => { swiped = false; }, 100);
+    turnPage(delta);
+  });
+  // Nach einem Wischen kein "Antippen" auslösen (Capture-Phase: läuft vor den Fächern)
+  grid.addEventListener('click', (event) => {
+    if (swiped) {
+      event.stopPropagation();
+      event.preventDefault();
+    }
+  }, true);
 }
 
 // ===== Start und Anzeigen =====
@@ -159,6 +284,8 @@ export function showSetProgressView(setCode) {
   currentSetCode = setCode || null;
   el('set-overview').hidden = Boolean(currentSetCode);
   el('set-detail').hidden = !currentSetCode;
+  // Im einzelnen Set die Reiter "Karten | Sets" ausblenden (Platz für den Ordner; "← Sets" führt zurück)
+  document.querySelector('#view-sammlung > .tabs').hidden = Boolean(currentSetCode);
   if (currentSetCode) window.scrollTo(0, 0);
   refresh();
 }
@@ -167,12 +294,23 @@ export function hideSetProgressView() {
   isVisible = false;
   el('set-overview').hidden = true;
   el('set-detail').hidden = true;
+  document.querySelector('#view-sammlung > .tabs').hidden = false;
 }
 
 export function initSetProgressView() {
   for (const button of document.querySelectorAll('#set-detail .tab')) {
     button.addEventListener('click', () => showTab(button.dataset.tab));
   }
+
+  // Sammelordner: Blättern per Button und Wischen, Sortierung
+  el('binder-prev').addEventListener('click', () => turnPage(-1));
+  el('binder-next').addEventListener('click', () => turnPage(+1));
+  initSwipe(el('binder-grid'));
+  el('binder-sort').addEventListener('change', (event) => {
+    binderSort = event.target.value;
+    binderPages.set(currentSetCode, 0);   // neue Reihenfolge → vorne anfangen
+    renderBinder();
+  });
 
   window.addEventListener('carddata-changed', () => {
     cardDataDirty = true;
