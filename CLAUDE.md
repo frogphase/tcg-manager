@@ -64,6 +64,7 @@ Alles, was wir jetzt bauen, soll den späteren Umstieg auf Phase 2 einfach mache
 6. PWA: offline nutzbar, installierbar
 
 **Danach:**
+- Kartenbilder (selbst gehostet, siehe „Kartendaten“)
 - Set-Fortschritt („Was fehlt mir noch?“)
 - Wunschliste
 - Tauschliste (Vorbereitung für Phase 2)
@@ -79,7 +80,12 @@ Alles, was wir jetzt bauen, soll den späteren Umstieg auf Phase 2 einfach mache
 - Quelle: offizielle Sorcery-API `https://api.sorcerytcg.com/api/cards` (ein Abruf liefert alle Karten, CORS erlaubt, max. 30 Abrufe/Minute).
 - Die API nicht live bei jeder Suche abfragen: Daten importieren, lokal speichern, gelegentlich per Button aktualisieren.
 - Die API-Felder können sich ändern: Nur `cardImport.js` kennt das API-Format und wandelt es in unser eigenes Format um.
-- MVP **ohne Kartenbilder**. Die API liefert keine Bilder, und das CDN des Verlags darf nicht eingebunden werden. Bilder später ggf. als selbst gehostete, verkleinerte Vorschaubilder.
+- **Kartenbilder (recherchiert 2026-12-12):** Die API liefert keine Bilder. Laut API-Startseite („Host images yourself“) darf das private CDN des Verlags (cloudfront.net) **nicht** eingebunden werden; stattdessen sollen die Bilder aus dem offiziellen öffentlichen Ordner heruntergeladen und **selbst gehostet** werden:
+  https://drive.google.com/drive/folders/17IrJkRGmIU9fDSTU2JQEU9JlFzb5liLJ
+  - Ein PNG pro Druck (ca. 500 KB). Dateiname = `slug` des Drucks aus der API, z. B. `001-abundance-b-s.png`.
+  - Wir verkleinern sie selbst (WebP) und liefern sie über GitHub Pages aus. Sie kommen **nicht** in `APP_FILES`, sondern werden vom Service Worker bei Bedarf zwischengespeichert.
+  - In der App sichtbar vermerken: „Kartenbilder © Erik's Curiosa Limited“.
+  - Alternative, falls nötig: Kairos Archive (Fan-Projekt) erlaubt das Einbinden seiner Bilder mit Nennung von Erik's Curiosa.
 - Nutzungsbedingungen (sorcerytcg.com/community-use): App bleibt kostenlos, ohne Bezahlschranke, kein Sorcery-Logo, und sie wird sichtbar als inoffiziell gekennzeichnet, z. B. „Inoffizielles Fan-Projekt. Sorcery: Contested Realm ist eine Marke von Erik's Curiosa Limited.“
 
 ## Ordnerstruktur
