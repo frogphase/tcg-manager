@@ -4,10 +4,10 @@
 Eine Web-App (PWA) zur Verwaltung meiner Kartensammlung des TCG **Sorcery: Contested Realm**.
 Hauptsächlich genutzt auf dem Android-Smartphone, auch offline.
 
-**Phase 1 (jetzt):** rein offline, nur für mich. Daten liegen lokal auf dem Handy.
-**Phase 2 (später):** online mit Login und Social-Funktionen (Sammlungen mit Freunden vergleichen, Tauschkarten anbieten) über Supabase.
+**Phase 1 (fertig):** rein offline, nur für mich. Daten liegen lokal auf dem Handy.
+**Phase 2 (begonnen):** online mit Login und Social-Funktionen über Supabase. Login, Online-Abgleich der Sammlung und Decks sowie Sammlungen und Decks von Freunden ansehen gibt es schon. Tauschkarten anbieten fehlt noch.
 
-Alles, was wir jetzt bauen, soll den späteren Umstieg auf Phase 2 einfach machen.
+Die App muss weiterhin ohne Anmeldung und ohne Internet voll nutzbar bleiben.
 
 ## Über mich
 - Ich bin Einsteiger mit Grundkenntnissen in HTML, CSS und JavaScript.
@@ -20,25 +20,29 @@ Alles, was wir jetzt bauen, soll den späteren Umstieg auf Phase 2 einfach mache
 ## Tech-Stack
 - HTML, CSS, Vanilla JavaScript (kein Framework, kein Build-Tool, sofern nicht nötig)
 - PWA: `manifest.json` + Service Worker für Offline-Nutzung und App-Icon
-- Lokale Datenspeicherung: IndexedDB (gern mit einer kleinen Hilfsbibliothek wie `idb`, wenn du das begründest)
+- Lokale Datenspeicherung: IndexedDB über die Bibliothek `idb` (lokale Kopie in `js/vendor/`)
+- Online (Phase 2): Supabase für Login und Online-Datenbank, über `supabase-js` (lokale Kopie in `js/vendor/`, wird in `index.html` als klassisches Skript geladen, nicht als Modul)
 - Hosting: GitHub Pages
 - Versionierung: Git + GitHub
-- Später (Phase 2): Supabase für Login und Online-Datenbank
 
 ## Architektur-Regeln (wichtig!)
 1. **Datenzugriff nur über `storage.js`.**
-   Der Rest der App ruft ausschließlich Funktionen wie `getCollection()`, `addCard()`, `updateCard()`, `removeCard()` auf und weiß nicht, wo die Daten liegen.
-   In Phase 2 wird nur diese Datei auf Supabase umgestellt.
+   Der Rest der App ruft ausschließlich Funktionen aus `storage.js` auf (z. B. `getCollection()`, `changeQuantity()`, `getDecks()`, `updateDeck()`) und weiß nicht, wo die Daten liegen.
+   Lokal speichert `storage.js` in IndexedDB. Für den Online-Teil benutzt nur `storage.js` die Datei `remoteStore.js` (alle Anfragen an Supabase).
+   Anmelden und Abmelden laufen über `auth.js`. Nur `storage.js`, `remoteStore.js` und `auth.js` greifen auf `supabaseClient.js` zu.
+   Der Abgleich: Lokale Änderungen werden sofort in IndexedDB gespeichert, als „noch hochzuladen“ markiert und später mit dem Server abgeglichen (auch nach Offline-Phasen). Die reine Abgleich-Logik steht in `js/logic/sync.js`.
 2. **Kartendaten und Sammlung trennen.**
    - `cards`: alle existierenden Karten mit ihren Spielwerten (Name, Typ, Seltenheit, Element, Kosten, Regeltext usw.), aus der API importiert
    - `printings`: jeder einzelne Druck einer Karte (Set, Finish Standard/Foil/Rainbow, Künstler usw.), aus der API importiert
    - `collection`: was ich besitze (eigene ID, `user_id`, `printing_id`, Anzahl, Zustand, Notiz).
      Foil ist kein eigenes Feld: Standard und Foil sind in der API getrennte Drucke, das Finish ergibt sich aus dem Druck.
+     Zustand (`condition`) und Notiz (`note`) gibt es in den Daten, aber noch nicht in der Oberfläche.
+   - `decks`: eigene Decks (eigene ID, `user_id`, Name, Notiz, Kartenliste). Ein Deck verweist auf **Karten** (`card_id`), nicht auf Drucke: `[{ card_id, section, quantity }]` mit `section` = `avatar`, `spellbook`, `atlas` oder `collection`.
 3. **Stabile, eindeutige IDs.**
    Karten und Drucke behalten die IDs aus der Datenquelle. Sammlungseinträge bekommen eigene, eindeutige IDs (z. B. UUIDs), damit sie später sauber zu Supabase hochgeladen werden können.
 4. **`user_id` von Anfang an.**
    Jeder Sammlungseintrag hat eine `user_id`, auch wenn es vorerst nur einen lokalen Nutzer gibt.
-5. **Export/Import als JSON** gehört zu den ersten Funktionen. Das ist Backup und Umzugsweg zugleich.
+5. **Export/Import als JSON**: Backup und Umzugsweg zugleich. Das Backup enthält Sammlung und Decks (Format-Version 2), ein Import ersetzt beides gemeinsam.
 6. Keine hartcodierten Werte, wo sie sich ändern können (Sets, Seltenheiten usw. kommen aus den Daten).
 7. Saubere Trennung: reine Hilfsfunktionen (Filtern, Zählen, Sortieren) getrennt von Darstellung und Speicherung.
 
@@ -46,6 +50,8 @@ Alles, was wir jetzt bauen, soll den späteren Umstieg auf Phase 2 einfach mache
 - **Fremde Daten nie als HTML einsetzen (Schutz vor XSS).** Alles aus der API, aus importierten Backup-Dateien und aus Nutzereingaben kommt per `textContent` bzw. `createElement` in die Seite, nie per `innerHTML`, `insertAdjacentHTML` o. Ä.
 - Abhängigkeiten klein halten. Fremden Code nur nach Durchsicht ins Projekt übernehmen, als lokale Kopie in `js/vendor/` mit Lizenzdatei.
 - Keine Geheimnisse (Passwörter, private Schlüssel) ins Repository. Es ist öffentlich.
+  In `js/config.js` stehen nur die Supabase-URL und der öffentliche Publishable key. Der Secret key (`service_role`) und das Datenbank-Passwort gehören nie ins Repository.
+- Der Schutz der Online-Daten liegt in den Zugriffsregeln der Datenbank (Row Level Security, RLS), nicht in der App. Jede neue Tabelle braucht RLS-Regeln.
 - Lokaler Testserver nur für den eigenen PC: `npx serve -l tcp://127.0.0.1:3000`. Handy-Test per USB-Port-Weiterleitung (`chrome://inspect`).
 
 ## Design
@@ -55,7 +61,7 @@ Alles, was wir jetzt bauen, soll den späteren Umstieg auf Phase 2 einfach mache
 - Eigene Lade- und Fehlerzustände, keine stillen Fehler
 
 ## Funktionen – Reihenfolge
-**MVP:**
+**MVP (fertig):**
 1. Kartendaten importieren
 2. Karten durchsuchen und filtern (Name, Set, Seltenheit, Element)
 3. Karten zur Sammlung hinzufügen und entfernen, Anzahl ändern
@@ -64,17 +70,21 @@ Alles, was wir jetzt bauen, soll den späteren Umstieg auf Phase 2 einfach mache
 6. PWA: offline nutzbar, installierbar
 
 **Danach:**
-- Kartenbilder (über Kairos Archive, siehe „Kartendaten“)
-- Set-Fortschritt („Was fehlt mir noch?“)
-- Wunschliste
-- Tauschliste (Vorbereitung für Phase 2)
-- Decks
-- Karten per Handykamera scannen (OCR des Kartennamens, Fuzzy-Abgleich mit der Kartendatenbank, Bestätigung durch mich)
+- [x] Decks (Regelprüfung, Editor mit Reiter „Fehlt mir“, Deckliste kopieren für Sorcery Online)
+- [x] Kartenbilder (über Kairos Archive, siehe „Kartendaten“): Vorschaubilder, Großansicht, Bild-Cache im Service Worker
+- [x] Set-Fortschritt („Was fehlt mir noch?“): Reiter „Sets“ in der Sammlung, Sammelordner und Liste
+- [x] Schnellerfassung: Reiter „Erfassen“ in der Suche, um einen Kartenstapel schnell einzutragen
+- [ ] Wunschliste
+- [ ] Tauschliste (Vorbereitung für Phase 2)
+- [ ] Zustand und Notiz eines Sammlungseintrags bearbeiten
+- [ ] Karten per Handykamera scannen (OCR des Kartennamens, Fuzzy-Abgleich mit der Kartendatenbank, Bestätigung durch mich)
 
 **Phase 2:**
-- Supabase: Login, Sammlung online
-- Upload der lokalen Sammlung
-- Sammlungen mit Freunden vergleichen, Tauschkarten anbieten
+- [x] Supabase: Login, Sammlung und Decks online
+- [x] Upload der lokalen Sammlung
+- [x] Sammlungen und Decks von Freunden ansehen und mit der eigenen Sammlung vergleichen
+- [ ] Tauschkarten anbieten
+- [ ] Echte Freundesliste (bisher sieht jeder angemeldete Nutzer alle anderen)
 
 ## Kartendaten (entschieden)
 - Quelle: offizielle Sorcery-API `https://api.sorcerytcg.com/api/cards` (ein Abruf liefert alle Karten, CORS erlaubt, max. 30 Abrufe/Minute).
@@ -91,23 +101,40 @@ Alles, was wir jetzt bauen, soll den späteren Umstieg auf Phase 2 einfach mache
     https://drive.google.com/drive/folders/17IrJkRGmIU9fDSTU2JQEU9JlFzb5liLJ
 - Nutzungsbedingungen (sorcerytcg.com/community-use): App bleibt kostenlos, ohne Bezahlschranke, kein Sorcery-Logo, und sie wird sichtbar als inoffiziell gekennzeichnet, z. B. „Inoffizielles Fan-Projekt. Sorcery: Contested Realm ist eine Marke von Erik's Curiosa Limited.“
 
+## Online-Teil (Supabase)
+- Konten lege ich selbst im Supabase-Dashboard an. Es gibt keine Registrierung in der App und keine Mails.
+- Alle angemeldeten Nutzer dürfen Profile, Sammlungen und Decks aller anderen lesen („Freunde“), ändern darf jeder nur seine eigenen Daten.
+- Die Tabellen und Zugriffsregeln stehen als SQL in `supabase/` und werden einmalig im SQL Editor von Supabase ausgeführt, in der Reihenfolge der Dateinamen (`schema.sql`, dann `002_decks.sql`). Neue Änderungen kommen als weitere nummerierte Datei dazu (`003_….sql`). Diese Dateien gehören nicht zur App und stehen nicht in `sw.js`.
+- Die Grenzen (z. B. maximale Länge von Namen und Notizen, Anzahl der Einträge) stehen sowohl in der Datenbank als auch in der App. Wer sie ändert, ändert beide Stellen.
+
 ## Ordnerstruktur
 ```
 index.html, manifest.json, sw.js   (sw.js muss im Hauptordner liegen)
 css/style.css
-js/app.js            Start und Wechsel zwischen den Ansichten
-js/storage.js        einziger Datenzugriff (IndexedDB)
-js/cardImport.js     API abrufen und ins eigene Format umwandeln
-js/backup.js         Export/Import der Sammlung als JSON
-js/logic/            reine Hilfsfunktionen (filter.js, sort.js, stats.js)
-js/views/            Darstellung (searchView.js, collectionView.js, settingsView.js)
-icons/               App-Icons (192 und 512 px)
+js/app.js            Start, Wechsel zwischen den Ansichten (über den Hash der Adresse), Abgleich anstoßen
+js/pwa.js            Service Worker registrieren
+js/storage.js        einziger Datenzugriff (IndexedDB lokal, über remoteStore.js online)
+js/remoteStore.js    alle Anfragen an Supabase (nur von storage.js benutzt)
+js/auth.js           Anmelden, Abmelden, Passwort ändern
+js/supabaseClient.js Verbindung zu Supabase
+js/config.js         Supabase-URL und öffentlicher Publishable key
+js/cardImport.js     API abrufen und ins eigene Format umwandeln (inkl. Bild-Zuordnung von Kairos Archive)
+js/cardImages.js     einzige Stelle, die Bildadressen baut, und Bildnachweis
+js/backup.js         Export/Import von Sammlung und Decks als JSON
+js/logic/            reine Hilfsfunktionen (filter.js, sort.js, stats.js, sync.js, decks.js, compare.js,
+                     sets.js, quickAdd.js)
+js/views/            Darstellung (searchView.js, quickAddView.js, collectionView.js, setProgressView.js,
+                     deckView.js, deckEditor.js, friendsView.js, friendDeckView.js, settingsView.js,
+                     accountView.js) und gemeinsame Bausteine (cardList.js, deckParts.js, imageViewer.js, ui.js)
+js/vendor/           Fremdbibliotheken als lokale Kopie mit Lizenz (idb, supabase-js)
+supabase/            SQL für Tabellen und Zugriffsregeln (nicht Teil der App)
+icons/               App-Icons (192 und 512 px, maskable)
 ```
 JavaScript als ES-Module (`import`/`export`), ohne Build-Tool.
 
 ## Offene Fragen
-- Nutzen wir die Bibliothek `idb` für IndexedDB? Entscheiden wir beim Schritt `storage.js`.
-- Liefern wir zusätzlich eine Kopie der Kartendaten (`data/cards.json`) mit, damit auch der allererste Start offline klappt?
+- Liefern wir zusätzlich eine Kopie der Kartendaten (`data/cards.json`) mit, damit auch der allererste Start offline klappt? (Bisher nicht.)
+- Brauchen wir automatische Tests, z. B. für die reinen Hilfsfunktionen in `js/logic/`? (Bisher keine.)
 
 ## Arbeitsweise
 - **Neue Dateien der App (JS, CSS, Icons) in `sw.js` in die Liste `APP_FILES` eintragen**, sonst fehlen sie offline. Umgekehrt: Gelöschte Dateien dort entfernen, sonst schlägt die Installation des Service Workers fehl.

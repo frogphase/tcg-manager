@@ -5,17 +5,26 @@ Eine kleine Web-App (PWA) zum Verwalten der eigenen Kartensammlung für das Samm
 > **Inoffizielles Fan-Projekt.** Kostenlos und nicht mit Erik's Curiosa verbunden.
 > Sorcery: Contested Realm ist eine Marke von Erik's Curiosa Limited.
 > Kartendaten stammen aus der öffentlichen [Sorcery-API](https://api.sorcerytcg.com/).
+> Kartenbilder © Erik's Curiosa Limited, bereitgestellt über [Kairos Archive](https://kairosarchive.net).
 
 ## Funktionen
 
 - Kartendaten von der offiziellen API laden
 - Karten suchen und filtern (Name, Set, Seltenheit, Element)
 - Eigene Sammlung pflegen: Anzahl pro Druck (Set, Finish, Variante) mit +/−
-- Ansicht „Meine Sammlung“
-- Backup: Export und Import der Sammlung als JSON-Datei
+- Schnellerfassung: Set und Finish einmal wählen, dann nur noch Namen tippen (z. B. „3 pathf“ für 3 Stück)
+- Ansicht „Meine Sammlung“ mit Set-Fortschritt („Was fehlt mir noch?“) als Liste oder Sammelordner
+- Kartenbilder als Vorschau und Großansicht
+- Decks: anlegen und bearbeiten, mit Regelprüfung und Reiter „Fehlt mir“, Deckliste als Text kopieren (z. B. für Sorcery Online)
+- Backup: Export und Import von Sammlung und Decks als JSON-Datei
 - Installierbar und offline nutzbar (PWA)
+- Optional mit Konto: Sammlung und Decks online abgleichen, Sammlungen und Decks von Freunden ansehen und mit der eigenen vergleichen
 
-Die Sammlung wird nur lokal im Browser gespeichert (IndexedDB). Es werden keine Daten an einen Server geschickt.
+## Daten und Datenschutz
+
+Ohne Anmeldung bleibt die Sammlung lokal im Browser (IndexedDB). Die App lädt dann nur Kartendaten von der Sorcery-API und Kartenbilder von Kairos Archive, schickt aber keine eigenen Daten weg.
+
+Wer sich anmeldet, gleicht Sammlung und Decks mit einer Online-Datenbank ([Supabase](https://supabase.com/)) ab. Änderungen ohne Internet werden vorgemerkt und später hochgeladen. Alle angemeldeten Nutzer können die Sammlungen, Decks und Anzeigenamen der anderen sehen, ändern kann jeder nur seine eigenen. Konten werden vom Betreiber angelegt, eine Registrierung in der App gibt es nicht.
 
 ## Lokal starten
 
@@ -30,3 +39,5 @@ Dann `http://localhost:3000` öffnen. Ein lokaler Server ist nötig, weil der Br
 ## Technik
 
 HTML, CSS und JavaScript ohne Framework und ohne Build-Schritt. Zum Speichern dient IndexedDB über die Bibliothek [idb](https://github.com/jakearchibald/idb) (ISC-Lizenz, liegt in `js/vendor/`). Für die Online-Funktionen kommt [supabase-js](https://github.com/supabase/supabase-js) dazu (MIT-Lizenz, ebenfalls als lokale Kopie in `js/vendor/`).
+
+Die Datenbank-Tabellen und Zugriffsregeln (Row Level Security) stehen in `supabase/` und werden einmalig im SQL Editor von Supabase ausgeführt: zuerst `schema.sql`, dann `002_decks.sql`.
