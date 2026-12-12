@@ -358,9 +358,36 @@ main {
   padding: 6px 0;
 }
 
-/* Text darf schrumpfen und umbrechen, die Buttons nicht */
+/* Text darf schrumpfen und umbrechen, die Buttons nicht.
+   flex: 1 → der Text füllt den Platz zwischen Bild und Buttons. */
 .printing-info {
+  flex: 1;
   min-width: 0;
+}
+
+/* Kleines Kartenbild links in der Druck-Zeile. Breite = Touch-Mindestgröße,
+   Höhe im Seitenverhältnis der Karten (146 × 204). */
+.printing-thumb {
+  flex-shrink: 0;
+  width: var(--touch);
+  aspect-ratio: 146 / 204;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.printing-thumb:disabled {
+  cursor: default;
+}
+
+.printing-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .printing-sub {

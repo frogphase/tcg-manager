@@ -3,6 +3,7 @@
 
 import { changeQuantity } from '../storage.js';
 import { countOwned } from '../logic/stats.js';
+import { imageUrl } from '../cardImages.js';
 
 // Element mit Klasse und Text erzeugen (Text per textContent → Schutz vor XSS)
 export function make(tag, className, text) {
@@ -37,6 +38,40 @@ export function printingLabel(printing) {
 // Zusatzzeile eines Drucks: Produkt · Künstler
 export function printingSubText(printing) {
   return [productLabel(printing.product), printing.artist].filter(Boolean).join(' · ');
+}
+
+// Kleines Kartenbild eines Drucks. Ist ein Button, damit es sich später antippen lässt.
+// Ohne Bild (oder wenn es nicht lädt) bleibt eine neutrale Fläche stehen,
+// damit die Zeilen gleich ausgerichtet sind.
+export function renderPrintingThumb(printing, label) {
+  const button = make('button', 'printing-thumb');
+  button.type = 'button';
+  const url = imageUrl(printing, 'small');
+  if (!url) {
+    button.disabled = true;
+    button.setAttribute('aria-label', `Kein Bild: ${label}`);
+    return button;
+  }
+
+  const img = document.createElement('img');
+  // crossOrigin: Bild per CORS laden. Sonst bekommt der Service Worker nur eine "undurchsichtige"
+  // Antwort, die Chrome beim Speicherplatz mit mehreren MB statt ca. 10 KB anrechnet.
+  img.crossOrigin = 'anonymous';
+  img.loading = 'lazy';      // erst laden, wenn das Bild in die Nähe des Bildschirms kommt
+  img.decoding = 'async';
+  img.width = 146;           // Originalgröße "small": reserviert vorab den Platz (kein Springen)
+  img.height = 204;
+  img.alt = '';              // Beschriftung steht am Button, nicht doppelt vorlesen
+  img.addEventListener('error', () => {
+    img.remove();
+    button.disabled = true;
+    button.setAttribute('aria-label', `Bild nicht verfügbar: ${label}`);
+  });
+  img.src = url;
+
+  button.setAttribute('aria-label', `Bild ansehen: ${label}`);
+  button.append(img);
+  return button;
 }
 
 // Zeigt die Besitz-Anzahl neben dem Kartennamen (ausgeblendet bei 0).
@@ -142,7 +177,7 @@ function renderPrintings(entry, badge, { quantities, source, onChange }) {
 
     const controls = make('div', 'qty-controls');
     controls.append(minus, qty, plus);
-    row.append(info, controls);
+    row.append(renderPrintingThumb(printing, label), info, controls);
     list.append(row);
   }
 

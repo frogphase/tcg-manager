@@ -24,6 +24,7 @@ const APP_FILES = [
   './js/pwa.js',
   './js/storage.js',
   './js/cardImport.js',
+  './js/cardImages.js',
   './js/backup.js',
   './js/config.js',
   './js/supabaseClient.js',
