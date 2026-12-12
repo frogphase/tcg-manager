@@ -8,6 +8,7 @@ import {
   quantitiesByPrinting, countOwned, totalCopies, countOwnedCards, findUnknownPrintings,
 } from '../logic/stats.js';
 import { renderCardItem, make } from './cardList.js';
+import { showSetProgressView, hideSetProgressView, initSetProgressView } from './setProgressView.js';
 
 const PAGE_SIZE = 100;
 
@@ -125,14 +126,32 @@ function showEmptyState() {
 // ===== Start und Anzeigen =====
 
 // Wird von app.js aufgerufen, wenn die Ansicht sichtbar wird.
+//   param = 'sets' → Reiter "Sets" (Set-Fortschritt), sonst Reiter "Karten"
+//   sub   = Set-Code bei #sammlung/sets/<Set-Code>
 // Lädt nur neu, wenn sich seit dem letzten Mal etwas geändert hat.
-export function showCollectionView() {
+export function showCollectionView(param, sub) {
+  const showSets = param === 'sets';
+
+  // Aktiven Reiter markieren (aria-current="page": auch für Screenreader)
+  const activeTab = el(showSets ? 'collection-tab-sets' : 'collection-tab-cards');
+  const otherTab = el(showSets ? 'collection-tab-cards' : 'collection-tab-sets');
+  activeTab.setAttribute('aria-current', 'page');
+  otherTab.removeAttribute('aria-current');
+
+  el('collection-cards-panel').hidden = showSets;
+  if (showSets) {
+    showSetProgressView(sub);
+    return;
+  }
+
+  hideSetProgressView();
   if (cardDataDirty || collectionDirty) {
     refresh();
   }
 }
 
 export function initCollectionView() {
+  initSetProgressView();   // Reiter "Sets" gehört zu dieser Ansicht
   el('collection-query').addEventListener('input', () => {
     visibleLimit = PAGE_SIZE;
     render();
@@ -152,7 +171,8 @@ export function initCollectionView() {
   window.addEventListener('collection-changed', (event) => {
     collectionDirty = true;
     // Änderung von außen (Abgleich, Anmeldung …) während die Ansicht sichtbar ist → sofort neu laden
-    if (event.detail?.source !== 'collection' && !el('view-sammlung').hidden) {
+    if (event.detail?.source !== 'collection' && !el('view-sammlung').hidden &&
+        !el('collection-cards-panel').hidden) {
       refresh();
     }
   });

@@ -44,17 +44,86 @@
     </section>
 
     <section id="view-sammlung" data-title="Meine Sammlung" hidden>
-      <p id="collection-summary" class="summary"></p>
-      <p id="collection-warning" class="error" role="alert" hidden></p>
+      <!-- Reiter als Links: Sie ändern die Adresse, so funktioniert die Zurück-Taste -->
+      <nav class="tabs tabs-2" aria-label="Sammlung anzeigen als">
+        <a href="#sammlung" class="tab" id="collection-tab-cards">Karten</a>
+        <a href="#sammlung/sets" class="tab" id="collection-tab-sets">Sets</a>
+      </nav>
 
-      <div class="search-controls">
-        <input type="search" id="collection-query" placeholder="In meiner Sammlung suchen …"
-               aria-label="In meiner Sammlung suchen" autocomplete="off" enterkeyhint="search">
+      <!-- Reiter "Karten": alle Karten, die ich besitze -->
+      <div id="collection-cards-panel">
+        <p id="collection-summary" class="summary"></p>
+        <p id="collection-warning" class="error" role="alert" hidden></p>
+
+        <div class="search-controls">
+          <input type="search" id="collection-query" placeholder="In meiner Sammlung suchen …"
+                 aria-label="In meiner Sammlung suchen" autocomplete="off" enterkeyhint="search">
+        </div>
+
+        <p id="collection-status" class="list-status" role="status"></p>
+        <ul id="collection-results" class="card-list"></ul>
+        <button type="button" id="collection-more" class="button button-secondary" hidden>Weitere anzeigen</button>
       </div>
 
-      <p id="collection-status" class="list-status" role="status"></p>
-      <ul id="collection-results" class="card-list"></ul>
-      <button type="button" id="collection-more" class="button button-secondary" hidden>Weitere anzeigen</button>
+      <!-- Reiter "Sets", Übersicht (#sammlung/sets): Fortschritt pro Set -->
+      <div id="set-overview" hidden>
+        <p id="set-overview-status" class="list-status" role="status"></p>
+        <ul id="set-list" class="set-list"></ul>
+      </div>
+
+      <!-- Ein einzelnes Set (#sammlung/sets/<Set-Code>): Sammelordner und Liste -->
+      <div id="set-detail" hidden>
+        <div class="set-detail-head">
+          <a href="#sammlung/sets" class="back-link">← Sets</a>
+          <h2 id="set-detail-name" class="set-detail-name"></h2>
+        </div>
+        <p id="set-detail-status" class="list-status" role="status"></p>
+        <div id="set-detail-content" hidden>
+          <p id="set-detail-summary" class="set-detail-summary"></p>
+          <progress id="set-detail-progress" class="set-progress" max="1" value="0"></progress>
+
+          <div class="tabs tabs-2" role="tablist">
+            <button type="button" role="tab" class="tab" data-tab="binder"
+                    id="set-tab-binder" aria-controls="set-panel-binder">Ordner</button>
+            <button type="button" role="tab" class="tab" data-tab="list"
+                    id="set-tab-list" aria-controls="set-panel-list">Liste</button>
+          </div>
+
+          <!-- Sammelordner: 12 Karten pro Seite, fehlende Karten blass -->
+          <div id="set-panel-binder" role="tabpanel" aria-labelledby="set-tab-binder">
+            <div id="binder-grid" class="binder-grid" aria-live="polite"></div>
+            <div class="binder-pager">
+              <button type="button" id="binder-prev" class="binder-page-button" aria-label="Vorherige Seite">‹</button>
+              <span id="binder-page-label" class="binder-page-label"></span>
+              <button type="button" id="binder-next" class="binder-page-button" aria-label="Nächste Seite">›</button>
+            </div>
+            <label class="search-controls binder-sort">Sortierung
+              <select id="binder-sort">
+                <option value="name">Name</option>
+                <option value="rarity">Seltenheit</option>
+                <option value="element">Element</option>
+              </select>
+            </label>
+          </div>
+
+          <!-- Liste: Karten des Sets mit Filtern und −/+ -->
+          <div id="set-panel-list" role="tabpanel" aria-labelledby="set-tab-list" hidden>
+            <div class="search-controls">
+              <div class="filter-row filter-row-2">
+                <select id="set-list-show" aria-label="Welche Karten zeigen">
+                  <option value="missing">Fehlt mir</option>
+                  <option value="owned">Habe ich</option>
+                  <option value="all">Alle</option>
+                </select>
+                <select id="set-list-rarity" aria-label="Seltenheit"></select>
+              </div>
+            </div>
+            <p id="set-list-status" class="list-status" role="status"></p>
+            <ul id="set-list-results" class="card-list"></ul>
+            <button type="button" id="set-list-more" class="button button-secondary" hidden>Weitere anzeigen</button>
+          </div>
+        </div>
+      </div>
     </section>
 
     <section id="view-decks" data-title="Decks" hidden>
