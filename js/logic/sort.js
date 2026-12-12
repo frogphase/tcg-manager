@@ -25,7 +25,27 @@ function rankIn(order) {
 const rarityRank = rankIn(['Ordinary', 'Exceptional', 'Elite', 'Unique']);
 
 export function sortRarities(rarities) {
-  return [...rarities].sort((a, b) => rarityRank(a) - rarityRank(b) || compareText(a, b));
+  return [...rarities].sort(compareRarity);
+}
+
+// Vergleicht zwei Seltenheiten (für array.sort). Fehlende Seltenheit (null, z. B. Avatare) kommt ans Ende.
+export function compareRarity(a, b) {
+  return rarityRank(a) - rarityRank(b) || compareText(a, b);
+}
+
+// Reihenfolge der Elemente beim Sortieren: einzelne Elemente, dann mehrere, dann "ohne Element".
+// Auch das ist nur die Sortierung; unbekannte Elemente landen hinter den bekannten.
+const elementRank = rankIn(['Air', 'Earth', 'Fire', 'Water']);
+
+function elementsRank(elements) {
+  if (elements.length === 0 || elements.includes('None')) return 100;   // ohne Element: ganz hinten
+  if (elements.length > 1) return 50;                                   // mehrere Elemente
+  return elementRank(elements[0]);
+}
+
+// Vergleicht die Element-Listen zweier Karten (für array.sort).
+export function compareElements(a, b) {
+  return elementsRank(a) - elementsRank(b) || compareText(a.join(','), b.join(','));
 }
 
 // Reihenfolge der Finishes. Auch hier nur die Sortierung, unbekannte Werte hinten.

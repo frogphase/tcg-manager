@@ -47,6 +47,7 @@ const APP_FILES = [
   './js/logic/sync.js',
   './js/logic/compare.js',
   './js/logic/decks.js',
+  './js/logic/sets.js',
   './js/views/cardList.js',
   './js/views/searchView.js',
   './js/views/collectionView.js',
