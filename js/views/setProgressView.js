@@ -11,7 +11,7 @@ import {
   ownedInSet, displayPrinting, sortSetCards, pageOf, filterSetCards,
 } from '../logic/sets.js';
 import { imageUrl } from '../cardImages.js';
-import { make, renderCardItem } from './cardList.js';
+import { make, renderCardItem, renderPrintingPanel } from './cardList.js';
 import { fillSelect } from './ui.js';
 import { openImageViewer } from './imageViewer.js';
 
@@ -280,7 +280,8 @@ function turnPage(delta) {
   renderBinder();
 }
 
-// Antippen eines Fachs: Großansicht
+// Antippen eines Fachs: Großansicht mit den Drucken dieses Sets und −/+,
+// damit man beim Durchblättern fehlende Karten gleich eintragen kann.
 function openBinderCard(setCard) {
   const printing = displayPrinting(setCard, quantities);
   const setName = setCard.sets[0]?.name ?? '';
@@ -288,6 +289,15 @@ function openBinderCard(setCard) {
     smallUrl: imageUrl(printing, 'small'),
     largeUrl: imageUrl(printing, 'large'),
     caption: `${setCard.card.name} – ${setName}`,
+    controls: renderPrintingPanel(setCard, {
+      quantities,
+      source: 'sets',
+      // Nach jeder Änderung Ordnerseite und Fortschritt im Hintergrund neu zeichnen
+      onChange: () => {
+        renderDetailSummary();
+        renderBinder();
+      },
+    }),
   });
 }
 

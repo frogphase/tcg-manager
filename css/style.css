@@ -1135,3 +1135,32 @@ a.tab {
   color: var(--text-muted);
   font-size: 0.9rem;
 }
+
+/* ===== Großansicht mit Bedienelementen (Sammelordner: −/+ unter dem Bild) ===== */
+/* Oben anfangen (Platz für ✕), das Bild darf schrumpfen, damit −/+ immer sichtbar bleibt */
+.image-viewer.has-controls[open] {
+  justify-content: flex-start;
+  padding-top: calc(60px + env(safe-area-inset-top));
+}
+
+.image-viewer.has-controls .image-viewer-img {
+  flex: 0 1 auto;
+  min-height: 0;          /* ohne das schrumpft ein Bild in einer Flex-Spalte nicht */
+  max-height: none;
+  object-fit: contain;    /* beim Schrumpfen nicht verzerren */
+}
+
+.image-viewer-controls {
+  flex-shrink: 0;
+  width: 100%;
+  max-width: 480px;
+  padding: 4px 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  text-align: left;
+}
+
+.image-viewer-controls .printing-panel {
+  margin-bottom: 0;
+  padding-bottom: 4px;
+}

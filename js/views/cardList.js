@@ -127,9 +127,17 @@ export function renderCardItem(entry, options) {
   return item;
 }
 
+// Nur die Drucke mit −/+, ohne Kartenkopf und ohne Vorschaubilder.
+// Für die Großansicht im Sammelordner (dort ist das Bild ja schon groß zu sehen).
+//   options = { quantities, source, onChange } wie bei renderCardItem
+export function renderPrintingPanel(entry, options) {
+  return renderPrintings(entry, null, { ...options, thumbs: false });
+}
+
 // Liste der Drucke einer Karte mit −/+ Buttons.
-// badge = Besitz-Anzeige im Kartenkopf, wird nach jeder Änderung aktualisiert.
-function renderPrintings(entry, badge, { quantities, source, onChange }) {
+// badge  = Besitz-Anzeige im Kartenkopf, wird nach jeder Änderung aktualisiert (oder null).
+// thumbs = Vorschaubild links in jeder Zeile zeigen
+function renderPrintings(entry, badge, { quantities, source, onChange, thumbs = true }) {
   const container = make('div', 'printing-panel');
   const list = make('ul', 'printing-list');
   // role="alert": Fehlermeldungen werden von Screenreadern sofort vorgelesen
@@ -170,7 +178,7 @@ function renderPrintings(entry, badge, { quantities, source, onChange }) {
           quantities.set(printing.id, newQuantity);
         }
         showQuantity(newQuantity);
-        updateOwnedBadge(badge, countOwned(entry.printings, quantities));
+        if (badge) updateOwnedBadge(badge, countOwned(entry.printings, quantities));
         errorEl.textContent = '';
         // Signal an andere Ansichten; source sagt, wer geändert hat
         window.dispatchEvent(new CustomEvent('collection-changed', { detail: { source } }));
@@ -185,7 +193,8 @@ function renderPrintings(entry, badge, { quantities, source, onChange }) {
 
     const controls = make('div', 'qty-controls');
     controls.append(minus, qty, plus);
-    row.append(renderPrintingThumb(printing, label, entry.card.name), info, controls);
+    if (thumbs) row.append(renderPrintingThumb(printing, label, entry.card.name));
+    row.append(info, controls);
     list.append(row);
   }
 
