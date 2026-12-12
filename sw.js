@@ -10,6 +10,15 @@
 const CACHE_NAME = 'sorcery-app';
 const NETWORK_TIMEOUT_MS = 3000;
 
+// Kartenbilder (Kairos Archive) liegen in einem eigenen Cache. Sie stehen NICHT in APP_FILES:
+// Es sind über 3000 Bilder, gespeichert wird nur, was man sich angesehen hat.
+// Strategie "Cache zuerst": Die Bildadressen ändern sich nie (neues Motiv = neue Adresse),
+// ein gespeichertes Bild ist also immer aktuell.
+const IMAGE_CACHE = 'card-images';
+const IMAGE_ORIGIN = 'https://api.kairosarchive.net';
+const IMAGE_PATH_PREFIX = '/images/';
+const MAX_IMAGES = 2000;   // Obergrenze, damit der Speicher auf dem Handy nicht endlos wächst
+
 // Alle Dateien der App, die schon bei der Installation gespeichert werden.
 // WICHTIG: Jede neue Datei hier eintragen! Fehlt eine Datei auf dem Server,
 // schlägt die Installation fehl (cache.addAll ist "alles oder nichts").
@@ -69,11 +78,13 @@ self.addEventListener('install', (event) => {
 
 // Aktivierung: Caches mit anderem Namen (z. B. von früheren Versionen) löschen
 // und sofort die Kontrolle über offene Seiten übernehmen.
+// Der Bilder-Cache bleibt erhalten, sonst wären nach jedem App-Update alle Bilder weg.
+const KEEP_CACHES = [CACHE_NAME, IMAGE_CACHE];
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
       .then((names) => Promise.all(
-        names.filter((name) => name !== CACHE_NAME).map((name) => caches.delete(name))
+        names.filter((name) => !KEEP_CACHES.includes(name)).map((name) => caches.delete(name))
       ))
       .then(() => self.clients.claim())
   );
@@ -129,12 +140,55 @@ async function networkFirst(event) {
   }
 }
 
+// Löscht die ältesten Bilder, wenn mehr als MAX_IMAGES gespeichert sind.
+// cache.keys() liefert die Einträge in der Reihenfolge, in der sie gespeichert wurden.
+async function trimImageCache(cache) {
+  const keys = await cache.keys();
+  const excess = keys.length - MAX_IMAGES;
+  if (excess > 0) {
+    await Promise.all(keys.slice(0, excess).map((key) => cache.delete(key)));
+  }
+}
+
+async function imageCacheFirst(event) {
+  const request = event.request;
+  const cache = await caches.open(IMAGE_CACHE);
+  const cached = await cache.match(request);
+  if (cached) {
+    return cached;
+  }
+
+  // Nicht gespeichert: laden. Scheitert das (offline), meldet fetch einen Fehler,
+  // und die Seite zeigt ihren eigenen Hinweis bzw. Platzhalter.
+  const response = await fetch(request);
+  // Nur vollständige CORS-Antworten speichern. Eine "undurchsichtige" Antwort (type "opaque",
+  // entsteht ohne crossorigin am <img>) rechnet Chrome mit mehreren MB an.
+  if (response.ok && response.type === 'cors') {
+    event.waitUntil(
+      cache.put(request, response.clone())
+        .then(() => trimImageCache(cache))
+        .catch((error) => console.warn('Bild konnte nicht gespeichert werden:', request.url, error))
+    );
+  }
+  return response;
+}
+
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // Nur eigene Dateien behandeln. Anfragen an andere Server (z. B. die Karten-API)
-  // und alles außer GET lässt der Service Worker unverändert durch.
-  if (event.request.method !== 'GET' || url.origin !== self.location.origin) {
+  if (event.request.method !== 'GET') {
+    return;
+  }
+
+  // Kartenbilder vom Kairos Archive: "Cache zuerst" im eigenen Bilder-Cache
+  if (url.origin === IMAGE_ORIGIN && url.pathname.startsWith(IMAGE_PATH_PREFIX)) {
+    event.respondWith(imageCacheFirst(event));
+    return;
+  }
+
+  // Sonst nur eigene Dateien behandeln. Anfragen an andere Server (z. B. die Karten-API)
+  // lässt der Service Worker unverändert durch.
+  if (url.origin !== self.location.origin) {
     return;
   }
 
