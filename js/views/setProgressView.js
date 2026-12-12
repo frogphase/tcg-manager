@@ -8,13 +8,15 @@ import { buildSearchEntries } from '../logic/filter.js';
 import { quantitiesByPrinting } from '../logic/stats.js';
 import {
   listSets, cardsOfSet, progressOfSet, setProgress, percent,
-  ownedInSet, displayPrinting, sortSetCards, pageOf,
+  ownedInSet, displayPrinting, sortSetCards, pageOf, filterSetCards,
 } from '../logic/sets.js';
 import { imageUrl } from '../cardImages.js';
-import { make } from './cardList.js';
+import { make, renderCardItem } from './cardList.js';
+import { fillSelect } from './ui.js';
 import { openImageViewer } from './imageViewer.js';
 
 const BINDER_PAGE_SIZE = 12;   // 3 × 4 Fächer wie eine Sammelordner-Seite
+const LIST_PAGE_SIZE = 100;    // Liste: so viele Karten auf einmal, dann "Weitere anzeigen"
 const SWIPE_MIN_PX = 50;       // so weit muss man waagerecht wischen, damit umgeblättert wird
 
 let entries = [];             // alle Karten (aufbereitet)
@@ -29,6 +31,9 @@ let loadToken = 0;            // verhindert, dass eine ältere, langsamere Ladun
 let activeTab = 'binder';     // 'binder' (Ordner) oder 'list'
 let binderSort = 'name';      // Sortierung im Ordner: 'name', 'rarity', 'element'
 const binderPages = new Map();   // Set-Code → aufgeschlagene Seite (ab 0), bleibt beim Wechseln erhalten
+let listExpandedId = null;    // Liste: aufgeklappte Karte
+let listLimit = LIST_PAGE_SIZE;
+let lastSetCode = null;       // zuletzt geöffnetes Set (bei einem anderen Set die Liste zurücksetzen)
 
 const el = (id) => document.getElementById(id);
 const formatNumber = (n) => n.toLocaleString('de-DE');
@@ -160,6 +165,51 @@ function showTab(tab) {
     el(button.getAttribute('aria-controls')).hidden = !selected;
   }
   if (tab === 'binder') renderBinder();
+  else renderList();
+}
+
+// ===== Liste =====
+
+// Karten des Sets als Liste mit Filtern ("Fehlt mir" / "Habe ich" / "Alle", Seltenheit) und −/+.
+function renderList() {
+  const setCards = getSetCards(currentSetCode);
+
+  // Seltenheiten des Sets aus den Daten; Karten ohne Seltenheit (Avatare …) als "Ohne Seltenheit"
+  const { rarities } = progressOfSet(setCards, quantities);
+  fillSelect(el('set-list-rarity'), 'Alle Seltenheiten', rarities.map((r) => ({
+    value: r.rarity ?? 'none',
+    label: r.rarity ?? 'Ohne Seltenheit',
+  })));
+
+  const show = el('set-list-show').value;
+  const rarity = el('set-list-rarity').value;
+  const results = filterSetCards(setCards, quantities, { show, rarity });
+  const shown = results.slice(0, listLimit);
+
+  el('set-list-results').replaceChildren(...shown.map((setCard) => renderCardItem(setCard, {
+    quantities,
+    isExpanded: setCard.card.id === listExpandedId,
+    onToggle: () => {
+      listExpandedId = setCard.card.id === listExpandedId ? null : setCard.card.id;
+      renderList();
+    },
+    source: 'sets',
+    onChange: renderDetailSummary,   // Fortschritt oben sofort mitzählen
+  })));
+
+  showStatus(el('set-list-status'), results.length > 0 ? '' : emptyListText(show, rarity));
+
+  const remaining = results.length - shown.length;
+  el('set-list-more').hidden = remaining <= 0;
+  el('set-list-more').textContent = `Weitere anzeigen (${formatNumber(remaining)} übrig)`;
+}
+
+// Hinweis, wenn der Filter nichts findet
+function emptyListText(show, rarity) {
+  const filterNote = rarity ? ' (mit dieser Seltenheit)' : '';
+  if (show === 'missing') return `Glückwunsch: Dir fehlt keine Karte aus diesem Set${filterNote}.`;
+  if (show === 'owned') return `Du hast noch keine Karte aus diesem Set${filterNote}.`;
+  return 'Keine Karten gefunden.';
 }
 
 // ===== Sammelordner =====
@@ -282,6 +332,12 @@ function initSwipe(grid) {
 export function showSetProgressView(setCode) {
   isVisible = true;
   currentSetCode = setCode || null;
+  // Anderes Set als zuletzt: Liste wieder von vorn und zugeklappt
+  if (currentSetCode && currentSetCode !== lastSetCode) {
+    lastSetCode = currentSetCode;
+    listExpandedId = null;
+    listLimit = LIST_PAGE_SIZE;
+  }
   el('set-overview').hidden = Boolean(currentSetCode);
   el('set-detail').hidden = !currentSetCode;
   // Im einzelnen Set die Reiter "Karten | Sets" ausblenden (Platz für den Ordner; "← Sets" führt zurück)
@@ -306,6 +362,18 @@ export function initSetProgressView() {
   el('binder-prev').addEventListener('click', () => turnPage(-1));
   el('binder-next').addEventListener('click', () => turnPage(+1));
   initSwipe(el('binder-grid'));
+  // Liste: Filter und "Weitere anzeigen"
+  for (const id of ['set-list-show', 'set-list-rarity']) {
+    el(id).addEventListener('change', () => {
+      listLimit = LIST_PAGE_SIZE;
+      renderList();
+    });
+  }
+  el('set-list-more').addEventListener('click', () => {
+    listLimit += LIST_PAGE_SIZE;
+    renderList();
+  });
+
   el('binder-sort').addEventListener('change', (event) => {
     binderSort = event.target.value;
     binderPages.set(currentSetCode, 0);   // neue Reihenfolge → vorne anfangen
