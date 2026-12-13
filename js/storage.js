@@ -17,12 +17,14 @@ import {
   fromServerRow, MAX_QUANTITY, COLLECTION_TABLE, DECKS_TABLE,
 } from './logic/sync.js';
 import { normalizeDeckCards, MAX_DECK_NAME_LENGTH, MAX_DECK_NOTE_LENGTH } from './logic/decks.js';
+import { cleanSourceFields } from './logic/sources.js';
 
 const DB_NAME = 'sorcery-manager';
 // Bei jeder Änderung am Aufbau der Datenbank (neuer Store, neuer Index) wird die Version erhöht
 // und unten in upgrade() ein neuer Block "if (oldVersion < X)" ergänzt.
 // Version 2: Store "decks"
-const DB_VERSION = 2;
+// Version 3: Store "sources" (Herkunft der Karten), Index source_id in "collection"
+const DB_VERSION = 3;
 
 // Die geöffnete Datenbank merken, damit sie nur einmal geöffnet wird.
 let dbPromise = null;
@@ -31,7 +33,7 @@ function getDB() {
   if (!dbPromise) {
     dbPromise = openDB(DB_NAME, DB_VERSION, {
       // upgrade() läuft nur, wenn die Datenbank neu angelegt wird oder DB_VERSION gestiegen ist.
-      upgrade(db, oldVersion) {
+      upgrade(db, oldVersion, newVersion, transaction) {
         if (oldVersion < 1) {
           // Alle Karten mit ihren Spielwerten. Schlüssel = ID aus der API.
           db.createObjectStore('cards', { keyPath: 'id' });
@@ -53,6 +55,15 @@ function getDB() {
           // Decks. Schlüssel = eigene UUID. Index user_id wie bei der Sammlung.
           const decks = db.createObjectStore('decks', { keyPath: 'id' });
           decks.createIndex('user_id', 'user_id');
+        }
+        if (oldVersion < 3) {
+          // Quellen (woher Karten stammen). Schlüssel = eigene UUID.
+          const sources = db.createObjectStore('sources', { keyPath: 'id' });
+          sources.createIndex('user_id', 'user_id');
+          // "Alle Sammlungseinträge aus Quelle X". Einträge ohne source_id (Herkunft
+          // unbekannt) tauchen in diesem Index einfach nicht auf. Bestehende Einträge
+          // bleiben unverändert und gelten damit als "Herkunft unbekannt".
+          transaction.objectStore('collection').createIndex('source_id', 'source_id');
         }
       },
       // Eine andere geöffnete Seite der App hat noch die alte Version offen und blockiert
@@ -357,6 +368,98 @@ export async function deleteDeck(deckId) {
     }
     await tx.done;
     if (isSynced(userId)) requestSync();
+  } catch (error) {
+    tx.done.catch(() => {});
+    throw error;
+  }
+}
+
+// ===== Quellen (Herkunft der Karten) =====
+// Eine Quelle: { id, user_id, kind, set_code, name, acquired_on, note, created_at, updated_at }
+// Sammlungseinträge verweisen über source_id darauf (null = Herkunft unbekannt).
+// Angemeldet werden Quellen wie Decks mit dem Server abgeglichen.
+
+// Alle Quellen des aktuellen Nutzers (ohne gelöschte, die noch hochgeladen werden).
+export async function getSources() {
+  const db = await getDB();
+  const sources = await db.getAllFromIndex('sources', 'user_id', currentUserId());
+  return sources.filter((source) => !source.deleted);
+}
+
+// Legt eine Quelle an und liefert sie.
+// fields = { kind, set_code, name, acquired_on, note } (wird in logic/sources.js geprüft)
+export async function createSource(fields) {
+  const userId = currentUserId();
+  const now = new Date().toISOString();
+  const source = {
+    id: crypto.randomUUID(),
+    user_id: userId,
+    ...cleanSourceFields(fields),
+    created_at: now,
+    updated_at: now,
+  };
+  const db = await getDB();
+  const saved = isSynced(userId) ? markChanged(source, now) : source;
+  await db.add('sources', saved);
+  if (isSynced(userId)) requestSync();
+  return saved;
+}
+
+// Ändert eine Quelle. fields wie bei createSource (alle Felder). Liefert die gespeicherte Quelle.
+export async function updateSource(sourceId, fields) {
+  const userId = currentUserId();
+  const now = new Date().toISOString();
+  const cleaned = cleanSourceFields(fields);   // vor der Transaktion prüfen
+  const db = await getDB();
+  const tx = db.transaction('sources', 'readwrite');
+
+  try {
+    const source = await tx.store.get(sourceId);
+    if (!source || source.deleted || source.user_id !== userId) {
+      throw new Error('Die Quelle wurde nicht gefunden.');
+    }
+    const updated = { ...source, ...cleaned, updated_at: now };
+    const saved = isSynced(userId) ? markChanged(updated, now) : updated;
+    await tx.store.put(saved);
+    await tx.done;
+    if (isSynced(userId)) requestSync();
+    return saved;
+  } catch (error) {
+    tx.done.catch(() => {});
+    throw error;
+  }
+}
+
+// Löscht eine Quelle. Die Karten daraus bleiben in der Sammlung und bekommen
+// "Herkunft unbekannt" (source_id = null). Beides in EINER Transaktion.
+// Angemeldet wird die Quelle erst als gelöscht markiert, bis der Server Bescheid weiß.
+export async function deleteSource(sourceId) {
+  const userId = currentUserId();
+  const synced = isSynced(userId);
+  const now = new Date().toISOString();
+  const db = await getDB();
+  const tx = db.transaction(['sources', 'collection'], 'readwrite');
+  const sources = tx.objectStore('sources');
+  const collection = tx.objectStore('collection');
+
+  try {
+    const source = await sources.get(sourceId);
+    if (source && source.user_id === userId && !source.deleted) {
+      const entries = (await collection.index('source_id').getAll(sourceId))
+        .filter((entry) => entry.user_id === userId);
+      for (const entry of entries) {
+        const changed = { ...entry, source_id: null, updated_at: now };
+        // Gelöschte, noch nicht hochgeladene Einträge bleiben gelöscht
+        await collection.put(synced && !entry.deleted ? markChanged(changed, now) : changed);
+      }
+      if (synced) {
+        await sources.put(markChanged({ ...source, deleted: true }, now));
+      } else {
+        await sources.delete(sourceId);
+      }
+    }
+    await tx.done;
+    if (synced) requestSync();
   } catch (error) {
     tx.done.catch(() => {});
     throw error;

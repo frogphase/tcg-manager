@@ -1,0 +1,65 @@
+// sources.js – reine Funktionen für Quellen (woher Karten in meiner Sammlung stammen).
+// Kein Zugriff auf Anzeige oder Speicher.
+//
+// Eine Quelle ist ein konkretes Ereignis, bei dem Karten zu mir kamen, z. B.
+//   { kind: 'Booster-Display', set_code: '…', name: 'Display vom 2.12.', acquired_on: '2026-12-02', note: '' }
+// kind (Art) ist freier Text, damit neue Arten (Tausch, Geschenk …) ohne Code-Änderung gehen.
+// set_code ist optional (z. B. bei einem Tausch gibt es kein Set).
+// Ein Sammlungseintrag verweist über source_id auf seine Quelle (null = Herkunft unbekannt).
+
+// Grenzen für gespeicherte Daten (wie in der Online-Datenbank, supabase/003_sources.sql)
+export const MAX_SOURCE_KIND_LENGTH = 40;
+export const MAX_SOURCE_NAME_LENGTH = 60;
+export const MAX_SOURCE_NOTE_LENGTH = 1000;
+export const MAX_SET_CODE_LENGTH = 100;
+
+// Zeichen zählen wie die Datenbank (char_length): [...text] zählt z. B. Emojis als ein Zeichen.
+const length = (text) => [...text].length;
+
+// Text bereinigen: Leerzeichen am Rand weg, nie undefined/null.
+const cleanText = (value) => String(value ?? '').trim();
+
+// Prüft ein Datum im Format JJJJ-MM-TT (wie es <input type="date"> liefert).
+// Liefert das Datum oder null (kein Datum). Wirft einen Fehler bei einem ungültigen Datum.
+export function cleanDate(value) {
+  const text = cleanText(value);
+  if (text === '') return null;
+  // Date.parse allein reicht nicht: "2026-02-31" würde still zum 3. März.
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  const date = match ? new Date(Date.UTC(+match[1], +match[2] - 1, +match[3])) : null;
+  if (!date || date.toISOString().slice(0, 10) !== text) {
+    throw new Error('Das Datum ist ungültig.');
+  }
+  return text;
+}
+
+// Prüft und bereinigt die Felder einer Quelle, die man selbst eingibt.
+// Liefert { kind, set_code, name, acquired_on, note }. Wirft einen Fehler mit
+// verständlicher Meldung, wenn etwas nicht passt.
+export function cleanSourceFields(input) {
+  const kind = cleanText(input.kind);
+  const name = cleanText(input.name);
+  const setCode = cleanText(input.set_code);
+  const note = cleanText(input.note);
+
+  if (length(kind) < 1 || length(kind) > MAX_SOURCE_KIND_LENGTH) {
+    throw new Error(`Die Art muss 1 bis ${MAX_SOURCE_KIND_LENGTH} Zeichen lang sein.`);
+  }
+  if (length(name) < 1 || length(name) > MAX_SOURCE_NAME_LENGTH) {
+    throw new Error(`Der Name muss 1 bis ${MAX_SOURCE_NAME_LENGTH} Zeichen lang sein.`);
+  }
+  if (length(setCode) > MAX_SET_CODE_LENGTH) {
+    throw new Error('Das Set ist ungültig.');
+  }
+  if (length(note) > MAX_SOURCE_NOTE_LENGTH) {
+    throw new Error(`Die Notiz darf höchstens ${MAX_SOURCE_NOTE_LENGTH} Zeichen lang sein.`);
+  }
+
+  return {
+    kind,
+    set_code: setCode === '' ? null : setCode,
+    name,
+    acquired_on: cleanDate(input.acquired_on),
+    note,
+  };
+}
