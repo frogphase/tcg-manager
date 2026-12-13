@@ -1695,3 +1695,173 @@ a.button {
   padding-left: 20px;
   font-size: 0.9rem;
 }
+
+/* ===== Deck-Statistik (deckParts.js → renderDeckStats) ===== */
+
+/* Vier Reiter im Deck: etwas kleinere Schrift, damit "Hinzufügen" auf schmale Handys passt */
+.tabs-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.tabs-4 .tab {
+  font-size: 0.82rem;
+}
+
+.stats-block {
+  margin-bottom: 24px;
+}
+
+.stats-title {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+
+.stats-summary {
+  margin: 0 0 8px;
+  color: var(--text-muted);
+}
+
+/* Kostenkurve: Spalten nebeneinander, Balken wachsen von unten */
+.cost-curve {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.cost-column {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+}
+
+.cost-count {
+  min-height: 1.3em;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.cost-bar-area {
+  width: 100%;
+  height: 120px;
+  display: flex;
+  align-items: flex-end;
+  border-bottom: 1px solid var(--border);
+}
+
+.cost-bar {
+  width: 100%;
+  background: var(--accent);
+  border-radius: 4px 4px 0 0;
+}
+
+.cost-label {
+  margin-top: 4px;
+  font-size: 0.9rem;
+}
+
+/* Elemente und Schwellen */
+.threshold-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.threshold-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.threshold-row.problem {
+  border-color: var(--error);
+}
+
+.threshold-name {
+  font-weight: bold;
+}
+
+/* Farbiger Punkt vor dem Element-Namen */
+.threshold-name::before {
+  content: "";
+  display: inline-block;
+  width: 0.7em;
+  height: 0.7em;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.element-air::before { background: #b9c7d6; }
+.element-earth::before { background: #9b8a5a; }
+.element-fire::before { background: #e0643c; }
+.element-water::before { background: #4f9ad8; }
+
+.threshold-detail {
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+.threshold-warning {
+  font-size: 0.9rem;
+  color: var(--error);
+}
+
+/* Kartentypen als waagerechte Balken */
+.type-bars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.type-row {
+  display: grid;
+  grid-template-columns: 5.5em 1fr auto;
+  gap: 8px;
+  align-items: center;
+  min-height: 32px;
+}
+
+.type-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.type-bar-track {
+  height: 14px;
+  background: var(--surface);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.type-bar {
+  height: 100%;
+  background: var(--accent);
+}
+
+.type-count {
+  font-size: 0.9rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.deck-stats-details > summary {
+  cursor: pointer;
+  font-weight: bold;
+}
+
+.deck-stats-details .deck-stats {
+  margin-top: 12px;
+}
+
+.deck-stats .hint {
+  margin: 0 0 12px;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}

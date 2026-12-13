@@ -10,7 +10,7 @@ import { getAllCards, getAllPrintings, getCollection, getFriendDecks } from '../
 import { groupDeckCards, missingCards, ownedCardCounts, copiesInDeck, SECTION_LABELS } from '../logic/decks.js';
 import { make, cardDetailsText } from './cardList.js';
 import { showMessage } from './ui.js';
-import { renderCheckResult, copyDeckList } from './deckParts.js';
+import { renderCheckResult, copyDeckList, renderDeckStats } from './deckParts.js';
 
 let cardData = null;    // { cardsById, printings }, einmal geladen
 let shown = null;       // { friendId, deckId } der angezeigten Seite (null = nicht sichtbar)
@@ -109,6 +109,8 @@ function render(displayName) {
   renderMissingSummary();
 
   el('friend-deck-copy-button').hidden = deck.cards.length === 0;
+  el('friend-deck-stats-details').hidden = deck.cards.length === 0;
+  renderDeckStats(el('friend-deck-stats'), deck.cards, cardsById);
   const sections = el('friend-deck-sections');
   if (deck.cards.length === 0) {
     sections.replaceChildren(make('p', 'list-status', 'Das Deck ist noch leer.'));

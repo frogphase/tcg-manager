@@ -85,6 +85,7 @@ Die App muss weiterhin ohne Anmeldung und ohne Internet voll nutzbar bleiben.
 - [x] Einklappbare Filter: Knopf „Filter (n)“ neben dem Suchfeld; Suche, Sammlung und Deck → Hinzufügen benutzen alle denselben Filter-Baustein (`cardFilters.js`). Element, Typ, Seltenheit und Set sind Tipp-Knöpfe mit Mehrfachauswahl („eins davon reicht“); die Herkunft in der Sammlung bleibt Einfachauswahl
 - [x] Eigene Schlagworte (Tags) pro Karte, z. B. „removal“: Tabelle `card_tags` (ein Datensatz pro Nutzer und Karte mit Liste), Bearbeiten in der aufgeklappten Karte, Suche über das gemeinsame Suchfeld
 - [x] Link „Auf Curiosa ansehen (FAQ)“ in der aufgeklappten Karte (offizielle Kartenseite, nur verlinkt, keine Texte übernommen)
+- [x] Deck-Statistik: Reiter „Statistik“ im Deck (auch aufklappbar bei Decks von Freunden): Kostenkurve des Spellbooks mit Durchschnitt, pro Element benötigte Schwellen der Spells und gelieferte Symbole der Sites (Warnung, wenn keine Site ein gebrauchtes Element liefert), Verteilung der Kartentypen (`logic/deckStats.js`, Darstellung in `deckParts.js`)
 - [ ] Wunschliste
 - [ ] Tauschliste (Vorbereitung für Phase 2)
 - [ ] Zustand und Notiz eines Sammlungseintrags bearbeiten
@@ -134,7 +135,7 @@ js/cardImages.js     einzige Stelle, die Bildadressen baut, und Bildnachweis
 js/cardLinks.js      einzige Stelle, die Links zur offiziellen Kartenseite (curiosa.io, mit FAQ) baut
 js/backup.js         Export/Import von Sammlung und Decks als JSON
 js/logic/            reine Hilfsfunktionen (filter.js, sort.js, stats.js, sync.js, decks.js, compare.js,
-                     sets.js, quickAdd.js, sources.js, tags.js, deckImport.js)
+                     sets.js, quickAdd.js, sources.js, tags.js, deckImport.js, deckStats.js)
 js/views/            Darstellung (searchView.js, quickAddView.js, collectionView.js, setProgressView.js, sourcesView.js,
                      deckView.js, deckEditor.js, friendsView.js, friendDeckView.js, settingsView.js,
                      accountView.js) und gemeinsame Bausteine (cardList.js, cardFilters.js, cardTags.js, deckParts.js, imageViewer.js, ui.js)

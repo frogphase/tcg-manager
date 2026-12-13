@@ -248,7 +248,7 @@
         <ul id="deck-list" class="deck-list"></ul>
       </div>
 
-      <!-- Ein einzelnes Deck: Kopf mit Regelprüfung und drei Reiter (Karten, Hinzufügen, Fehlt mir) -->
+      <!-- Ein einzelnes Deck: Kopf mit Regelprüfung und vier Reiter (Karten, Hinzufügen, Fehlt mir, Statistik) -->
       <div id="deck-detail" hidden>
         <a href="#decks" class="back-link">← Alle Decks</a>
         <p id="deck-status" class="list-status" role="status"></p>
@@ -266,13 +266,15 @@
           <p id="deck-save-error" class="error" role="alert"></p>
 
           <!-- Reiter (Tabs). role="tab"/"tabpanel" sagt Screenreadern, wie das zusammengehört. -->
-          <div class="tabs" role="tablist">
+          <div class="tabs tabs-4" role="tablist">
             <button type="button" role="tab" class="tab" data-tab="cards"
                     id="deck-tab-cards" aria-controls="deck-panel-cards">Karten</button>
             <button type="button" role="tab" class="tab" data-tab="add"
                     id="deck-tab-add" aria-controls="deck-panel-add">Hinzufügen</button>
             <button type="button" role="tab" class="tab" data-tab="missing"
                     id="deck-tab-missing" aria-controls="deck-panel-missing">Fehlt mir</button>
+            <button type="button" role="tab" class="tab" data-tab="stats"
+                    id="deck-tab-stats" aria-controls="deck-panel-stats">Statistik</button>
           </div>
 
           <!-- Reiter "Karten": Inhalt des Decks nach Bereichen -->
@@ -321,6 +323,11 @@
             <p id="deck-missing-summary" class="summary"></p>
             <p class="hint">Gezählt über alle Drucke deiner Sammlung, auch Foil. Karten in anderen Decks werden nicht abgezogen.</p>
             <ul id="deck-missing-list" class="card-list"></ul>
+          </div>
+
+          <!-- Reiter "Statistik": Kostenkurve, Schwellen, Kartentypen (baut deckParts.js) -->
+          <div id="deck-panel-stats" role="tabpanel" aria-labelledby="deck-tab-stats" hidden>
+            <div id="deck-stats" class="deck-stats"></div>
           </div>
         </div>
       </div>
@@ -385,6 +392,12 @@
           <textarea id="friend-deck-copy-text" class="copy-fallback" rows="8" readonly hidden
                     aria-label="Deckliste zum Kopieren"></textarea>
           <div id="friend-deck-sections"></div>
+
+          <!-- Statistik des Decks, aufklappbar (baut deckParts.js) -->
+          <details id="friend-deck-stats-details" class="panel deck-stats-details">
+            <summary>Statistik</summary>
+            <div id="friend-deck-stats" class="deck-stats"></div>
+          </details>
         </div>
       </div>
     </section>

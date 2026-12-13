@@ -2,6 +2,7 @@
 // - Karten:      Inhalt des Decks nach Bereichen, Anzahl mit −/+, ⇄ verschiebt in die Collection
 // - Hinzufügen:  Karten suchen und ins Deck legen
 // - Fehlt mir:   Karten des Decks, die ich nicht (oft genug) besitze
+// - Statistik:   Kostenkurve, Schwellen pro Element, Kartentypen
 //
 // Diese Datei speichert nichts selbst. Sie bekommt den aktuellen Stand von deckView.js
 // (setEditorState) und meldet jede Änderung der Kartenliste über onCardsChange zurück.
@@ -15,7 +16,7 @@ import {
 import { compareText } from '../logic/sort.js';
 import { make, cardDetailsText, withTextMatchDivider } from './cardList.js';
 import { showMessage } from './ui.js';
-import { copyDeckList } from './deckParts.js';
+import { copyDeckList, renderDeckStats } from './deckParts.js';
 import { createCardFilters } from './cardFilters.js';
 
 const ADD_PAGE_SIZE = 50;   // so viele Suchtreffer auf einmal
@@ -76,6 +77,7 @@ function render() {
   if (activeTab === 'cards') renderCardsTab();
   if (activeTab === 'add') renderAddTab();
   if (activeTab === 'missing') renderMissingTab();
+  if (activeTab === 'stats') renderDeckStats(el('deck-stats'), state.deck.cards, state.cardsById);
 }
 
 // ===== Reiter "Karten" =====
