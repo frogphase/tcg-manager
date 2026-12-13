@@ -1668,3 +1668,30 @@ a.button {
   margin: 0 0 4px;
   font-size: 0.95rem;
 }
+
+/* "Deck aus Text einfügen" in der Deck-Übersicht */
+.deck-import {
+  margin-top: 12px;
+}
+
+.deck-import summary {
+  min-height: var(--touch);
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.deck-import-preview p {
+  margin-top: 8px;
+}
+
+.deck-import-preview .hint {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.deck-import-list {
+  margin: 4px 0 0;
+  padding-left: 20px;
+  font-size: 0.9rem;
+}

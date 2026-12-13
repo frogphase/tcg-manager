@@ -1,5 +1,5 @@
 // deckView.js – Ansicht "Decks":
-// - #decks         Liste der eigenen Decks, neues Deck anlegen
+// - #decks         Liste der eigenen Decks, neues Deck anlegen (leer oder aus einer Deckliste als Text)
 // - #decks/<id>    ein Deck: Kopf mit Regelprüfung, Reiter (siehe deckEditor.js),
 //                  Name und Notiz ändern, löschen
 // Daten nur über storage.js, Regeln und Texte der Prüfung nur über logic/decks.js.
@@ -12,7 +12,8 @@ import {
   getDecks, getDeck, createDeck, updateDeck, deleteDeck,
   getAllCards, getAllPrintings, getCollection,
 } from '../storage.js';
-import { sortDecks, isDeckable, ownedCardCounts } from '../logic/decks.js';
+import { sortDecks, isDeckable, ownedCardCounts, DECK_SECTIONS, SECTION_LABELS } from '../logic/decks.js';
+import { parseDeckText, buildNameIndex, resolveDeckLines } from '../logic/deckImport.js';
 import { buildSearchEntries } from '../logic/filter.js';
 import { make } from './cardList.js';
 import { showMessage, lockButton } from './ui.js';
@@ -174,6 +175,105 @@ async function handleCreate(event) {
     showMessage(messageEl, error.message, 'error');
   } finally {
     unlock();
+  }
+}
+
+// ===== Deck aus Text einfügen =====
+
+let importResult = null;   // letztes Ergebnis der Vorschau (das wird beim Anlegen gespeichert)
+let importTimer = null;
+let nameIndex = null;      // { data, index }: Namensverzeichnis zu den geladenen Kartendaten
+
+// Kleine Liste "2× Name (Grund)" für die Vorschau
+function importList(items) {
+  const list = make('ul', 'deck-import-list');
+  list.append(...items.map((item) =>
+    make('li', '', `${item.quantity}× ${item.name}${item.reason ? ` (${item.reason})` : ''}`)));
+  return list;
+}
+
+// Liest den eingefügten Text und zeigt, was daraus würde. Speichert noch nichts.
+async function updateImportPreview() {
+  const preview = el('deck-import-preview');
+  const button = el('deck-import-button');
+  const text = el('deck-import-text').value;
+  importResult = null;
+  button.disabled = true;
+  showMessage(el('deck-import-message'), '');
+
+  if (!text.trim()) {
+    preview.replaceChildren();
+    return;
+  }
+  try {
+    const data = await loadCardData();
+    if (text !== el('deck-import-text').value) return;   // inzwischen weitergetippt
+    if (data.cardsById.size === 0) {
+      preview.replaceChildren(make('p', 'error', 'Für den Import fehlen die Kartendaten. Lade sie zuerst in den Optionen.'));
+      return;
+    }
+    if (nameIndex?.data !== data) nameIndex = { data, index: buildNameIndex(data.cardsById.values()) };
+
+    const parsed = parseDeckText(text);
+    const result = resolveDeckLines(parsed.lines, nameIndex.index);
+    const parts = [];
+
+    const total = DECK_SECTIONS.reduce((sum, section) => sum + result.counts[section], 0);
+    if (total > 0) {
+      const counts = DECK_SECTIONS.map((section) => `${SECTION_LABELS[section]} ${result.counts[section]}`).join(' · ');
+      parts.push(make('p', 'success', `Erkannt: ${total} ${total === 1 ? 'Karte' : 'Karten'} (${counts})`));
+    } else {
+      parts.push(make('p', 'error', 'Keine bekannte Karte erkannt.'));
+    }
+    if (result.unknown.length > 0) {
+      parts.push(make('p', 'error', 'Nicht gefunden, wird weggelassen:'), importList(result.unknown));
+    }
+    if (result.skipped.length > 0) {
+      parts.push(make('p', 'hint', 'Nicht übernommen:'), importList(result.skipped));
+    }
+    if (parsed.ignored.length > 0) {
+      parts.push(make('p', 'hint', `Nicht verstanden: ${parsed.ignored.join(' / ')}`));
+    }
+    preview.replaceChildren(...parts);
+
+    if (result.cards.length > 0) {
+      importResult = result;
+      button.disabled = false;
+    }
+  } catch (error) {
+    console.error('Deckliste konnte nicht gelesen werden:', error);
+    preview.replaceChildren(make('p', 'error', `Deckliste konnte nicht gelesen werden: ${error.message}`));
+  }
+}
+
+// Beim Tippen nicht bei jedem Zeichen neu rechnen, sondern kurz warten
+function scheduleImportPreview() {
+  clearTimeout(importTimer);
+  importTimer = setTimeout(updateImportPreview, 250);
+}
+
+async function handleImport() {
+  if (!importResult) return;
+  const messageEl = el('deck-import-message');
+  const unlock = lockButton(el('deck-import-button'), 'Anlegen …');
+  showMessage(messageEl, '');
+
+  try {
+    const name = el('deck-import-name').value.trim() || 'Importiertes Deck';
+    const deck = await createDeck(name, importResult.cards);
+    // Formular leeren und zuklappen, dann das neue Deck öffnen
+    el('deck-import-name').value = '';
+    el('deck-import-text').value = '';
+    el('deck-import-preview').replaceChildren();
+    el('deck-import').open = false;
+    importResult = null;
+    location.hash = `decks/${encodeURIComponent(deck.id)}`;
+  } catch (error) {
+    console.error('Deck konnte nicht angelegt werden:', error);
+    showMessage(messageEl, error.message, 'error');
+  } finally {
+    unlock();
+    el('deck-import-button').disabled = !importResult;
   }
 }
 
@@ -349,6 +449,8 @@ export function showDeckView(param) {
 
 export function initDeckView() {
   el('deck-create-form').addEventListener('submit', handleCreate);
+  el('deck-import-text').addEventListener('input', scheduleImportPreview);
+  el('deck-import-button').addEventListener('click', handleImport);
   el('deck-edit-form').addEventListener('submit', handleSave);
   el('deck-delete-button').addEventListener('click', handleDelete);
   initDeckEditor({ onCardsChange: handleCardsChange });

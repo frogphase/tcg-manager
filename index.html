@@ -227,6 +227,23 @@
           <button type="submit" id="deck-create-button" class="button">Anlegen</button>
         </form>
         <p id="deck-create-message" class="message" role="status"></p>
+
+        <!-- Deck aus einer Deckliste (Text) anlegen, z. B. von Curiosa oder Sorcery Online -->
+        <details id="deck-import" class="panel deck-import">
+          <summary>Deck aus Text einfügen</summary>
+          <p class="hint">Füge eine Deckliste ein, z. B. von Curiosa oder Sorcery Online. Eine Zeile pro Karte, etwa „2 Kartenname“.</p>
+          <label class="field">Name
+            <input type="text" id="deck-import-name" maxlength="60" autocomplete="off"
+                   placeholder="Name für das neue Deck" enterkeyhint="done">
+          </label>
+          <label class="field">Deckliste
+            <textarea id="deck-import-text" rows="8" autocomplete="off" spellcheck="false"></textarea>
+          </label>
+          <div id="deck-import-preview" class="deck-import-preview" role="status"></div>
+          <button type="button" id="deck-import-button" class="button" disabled>Deck anlegen</button>
+          <p id="deck-import-message" class="message" role="status"></p>
+        </details>
+
         <p id="decks-status" class="list-status" role="status"></p>
         <ul id="deck-list" class="deck-list"></ul>
       </div>

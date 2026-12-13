@@ -76,6 +76,7 @@ Die App muss weiterhin ohne Anmeldung und ohne Internet voll nutzbar bleiben.
 
 **Danach:**
 - [x] Decks (Regelprüfung, Editor mit Reiter „Fehlt mir“, Deckliste kopieren für Sorcery Online)
+- [x] Deck aus Text einfügen (Deck-Übersicht): liest Decklisten von Curiosa (Überschriften nach Kartenart, „1Druid“) und Sorcery Online, Vorschau mit unbekannten Namen, legt ein neues Deck an (`logic/deckImport.js`)
 - [x] Kartenbilder (über Kairos Archive, siehe „Kartendaten“): Vorschaubilder, Großansicht, Bild-Cache im Service Worker; Vorschaubild auch in der zugeklappten Liste (Suche, Sammlung), abschaltbar in Optionen → Anzeige (pro Gerät, `meta`-Eintrag `listThumbs`)
 - [x] Set-Fortschritt („Was fehlt mir noch?“): Reiter „Sets“ in der Sammlung, Sammelordner und Liste
 - [x] Schnellerfassung: Reiter „Erfassen“ in der Suche, um einen Kartenstapel schnell einzutragen
@@ -133,7 +134,7 @@ js/cardImages.js     einzige Stelle, die Bildadressen baut, und Bildnachweis
 js/cardLinks.js      einzige Stelle, die Links zur offiziellen Kartenseite (curiosa.io, mit FAQ) baut
 js/backup.js         Export/Import von Sammlung und Decks als JSON
 js/logic/            reine Hilfsfunktionen (filter.js, sort.js, stats.js, sync.js, decks.js, compare.js,
-                     sets.js, quickAdd.js, sources.js, tags.js)
+                     sets.js, quickAdd.js, sources.js, tags.js, deckImport.js)
 js/views/            Darstellung (searchView.js, quickAddView.js, collectionView.js, setProgressView.js, sourcesView.js,
                      deckView.js, deckEditor.js, friendsView.js, friendDeckView.js, settingsView.js,
                      accountView.js) und gemeinsame Bausteine (cardList.js, cardFilters.js, cardTags.js, deckParts.js, imageViewer.js, ui.js)

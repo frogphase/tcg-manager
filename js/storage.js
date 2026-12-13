@@ -389,15 +389,15 @@ export async function getDeck(deckId) {
   return deck && !deck.deleted && deck.user_id === currentUserId() ? deck : null;
 }
 
-// Legt ein leeres Deck an und liefert es.
-export async function createDeck(name) {
+// Legt ein Deck an (leer oder mit einer Kartenliste, z. B. aus einem Text-Import) und liefert es.
+export async function createDeck(name, cards = []) {
   const userId = currentUserId();
   const now = new Date().toISOString();
   const deck = {
     id: crypto.randomUUID(),
     user_id: userId,
     name: cleanDeckName(name),
-    cards: [],
+    cards: normalizeDeckCards(cards),
     note: '',
     created_at: now,
     updated_at: now,
