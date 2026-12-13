@@ -314,7 +314,10 @@ export function initCollectionView() {
     render();
   };
   el('collection-query').addEventListener('input', onFilterChange);
-  filters = createCardFilters(el('collection-filters'), onFilterChange);
+  filters = createCardFilters(el('collection-filters'), onFilterChange, {
+    queryInput: el('collection-query'),
+    extras: [el('collection-source-filter')],   // Herkunft: nur in der Sammlung
+  });
 
   el('collection-source-filter').addEventListener('change', () => {
     visibleLimit = PAGE_SIZE;

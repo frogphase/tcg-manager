@@ -150,7 +150,7 @@ export function initSearchView() {
     render();
   };
   el('search-query').addEventListener('input', onFilterChange);
-  filters = createCardFilters(el('search-filters'), onFilterChange);
+  filters = createCardFilters(el('search-filters'), onFilterChange, { queryInput: el('search-query') });
 
   el('search-more').addEventListener('click', () => {
     visibleLimit += PAGE_SIZE;

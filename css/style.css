@@ -270,6 +270,60 @@ main {
   gap: 8px;
 }
 
+/* Namensfeld und Knopf "Filter" in einer Zeile: Feld nimmt den Rest der Breite */
+.query-row {
+  display: flex;
+  gap: 8px;
+}
+
+.query-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Knopf "Filter (2) ▾": klappt die Filter auf und zu */
+.filter-toggle {
+  flex: none;
+  min-height: var(--touch);
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* Mindestens ein Filter gesetzt: Knopf in der Akzentfarbe, damit man es nicht übersieht */
+.filter-toggle.has-active {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* Aufgeklappter Bereich mit allen Filtern */
+.filter-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* "Filter zurücksetzen": schlicht als Textlink, rechts unter den Filtern */
+.filter-reset {
+  align-self: flex-end;
+  min-height: 40px;
+  padding: 0 4px;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 15px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 /* Vier Auswahllisten als 2 × 2, damit die Texte am Handy lesbar bleiben */
 .card-filters .filter-row {
   grid-template-columns: repeat(2, 1fr);
