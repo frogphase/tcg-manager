@@ -21,6 +21,11 @@ export function totalCopies(quantities) {
   return sum;
 }
 
+// Wie viele Exemplare stecken in diesen Karten (z. B. nur in den gefilterten)?
+export function countCopies(entries, quantities) {
+  return entries.reduce((sum, entry) => sum + countOwned(entry.printings, quantities), 0);
+}
+
 // Wie viele verschiedene Karten besitze ich (mindestens ein Exemplar)?
 export function countOwnedCards(entries, quantities) {
   return entries.filter((entry) => countOwned(entry.printings, quantities) > 0).length;

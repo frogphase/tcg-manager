@@ -7,7 +7,7 @@ import {
 } from '../storage.js';
 import { buildSearchEntries, searchEntries } from '../logic/filter.js';
 import {
-  quantitiesByPrinting, countOwned, totalCopies, countOwnedCards, findUnknownPrintings,
+  quantitiesByPrinting, countOwned, countCopies, totalCopies, countOwnedCards, findUnknownPrintings,
 } from '../logic/stats.js';
 import {
   sortSources, sourceGroups, groupFilterValue, filterBySource, filterSourceId,
@@ -27,6 +27,7 @@ let collection = [];          // alle Sammlungseinträge (mit Herkunft)
 let sources = [];             // alle meine Quellen
 let sourceNames = new Map();  // source_id → Name
 let expandedCardId = null;
+let filteredEntries = null;  // Treffer von Suchfeld und Filtern (null = noch nicht berechnet)
 let openBreakdowns = new Set(); // printing_ids, deren Herkunft gerade aufgeklappt ist (bleibt nach −/+ offen)
 let visibleLimit = PAGE_SIZE;
 let filters = null;           // Filterzeile wie in der Suche (Set, Seltenheit, Element), siehe cardFilters.js
@@ -202,9 +203,18 @@ function renderSourceBreakdown(printing) {
 function renderSummary() {
   const cards = countOwnedCards(ownedEntries, quantities);
   const copies = totalCopies(quantities);
-  el('collection-summary').textContent =
-    `${formatNumber(cards)} verschiedene ${cards === 1 ? 'Karte' : 'Karten'} · ` +
-    `${formatNumber(copies)} ${copies === 1 ? 'Exemplar' : 'Exemplare'}`;
+  // Suchfeld oder Filter schränken ein: "37 von 254 Karten · 60 von 424 Exemplaren"
+  const shownCards = filteredEntries ? countOwnedCards(filteredEntries, quantities) : cards;
+  if (filteredEntries && shownCards !== cards) {
+    const shownCopies = countCopies(filteredEntries, quantities);
+    el('collection-summary').textContent =
+      `${formatNumber(shownCards)} von ${formatNumber(cards)} Karten · ` +
+      `${formatNumber(shownCopies)} von ${formatNumber(copies)} Exemplaren`;
+  } else {
+    el('collection-summary').textContent =
+      `${formatNumber(cards)} verschiedene ${cards === 1 ? 'Karte' : 'Karten'} · ` +
+      `${formatNumber(copies)} ${copies === 1 ? 'Exemplar' : 'Exemplare'}`;
+  }
 
   // Keine stillen Fehler: Einträge ohne passende Kartendaten sichtbar melden
   const unknown = findUnknownPrintings(entries, quantities);
@@ -217,6 +227,7 @@ function renderSummary() {
 }
 
 function render() {
+  filteredEntries = null;
   renderSummary();
 
   if (entries.length === 0 && quantities.size > 0) {
@@ -244,6 +255,8 @@ function render() {
     search: el('collection-query').value,
     ...filters.criteria(),
   });
+  filteredEntries = results;
+  renderSummary();   // oben die gefilterte Anzahl zeigen
   const filter = el('collection-source-filter').value;
   const shown = results.slice(0, visibleLimit);
 
