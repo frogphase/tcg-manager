@@ -34,15 +34,19 @@ Die App muss weiterhin ohne Anmeldung und ohne Internet voll nutzbar bleiben.
 2. **Kartendaten und Sammlung trennen.**
    - `cards`: alle existierenden Karten mit ihren Spielwerten (Name, Typ, Seltenheit, Element, Kosten, Regeltext usw.), aus der API importiert
    - `printings`: jeder einzelne Druck einer Karte (Set, Finish Standard/Foil/Rainbow, Künstler usw.), aus der API importiert
-   - `collection`: was ich besitze (eigene ID, `user_id`, `printing_id`, Anzahl, Zustand, Notiz).
+   - `collection`: was ich besitze (eigene ID, `user_id`, `printing_id`, Anzahl, `source_id`, Zustand, Notiz).
+     Ein Eintrag pro Druck **und Herkunft**: 2× aus dem Display + 1× aus einem Tausch = zwei Einträge.
+     `source_id` = null bedeutet „Herkunft unbekannt“.
      Foil ist kein eigenes Feld: Standard und Foil sind in der API getrennte Drucke, das Finish ergibt sich aus dem Druck.
      Zustand (`condition`) und Notiz (`note`) gibt es in den Daten, aber noch nicht in der Oberfläche.
+   - `sources`: Quellen, also woher Karten stammen (eigene ID, `user_id`, Art als freier Text, optional Set, Name, optional Datum, Notiz), z. B. „Booster-Display · Arthurian Legends · Display vom 2.12.“.
+     Minus ohne bestimmte Quelle nimmt zuerst ein Exemplar ohne Herkunft, sonst das zuletzt hinzugefügte. Das „+“ in der Suche bucht auf „unbekannt“, nur „Erfassen“ benutzt die dort gewählte Herkunft.
    - `decks`: eigene Decks (eigene ID, `user_id`, Name, Notiz, Kartenliste). Ein Deck verweist auf **Karten** (`card_id`), nicht auf Drucke: `[{ card_id, section, quantity }]` mit `section` = `avatar`, `spellbook`, `atlas` oder `collection`.
 3. **Stabile, eindeutige IDs.**
    Karten und Drucke behalten die IDs aus der Datenquelle. Sammlungseinträge bekommen eigene, eindeutige IDs (z. B. UUIDs), damit sie später sauber zu Supabase hochgeladen werden können.
 4. **`user_id` von Anfang an.**
    Jeder Sammlungseintrag hat eine `user_id`, auch wenn es vorerst nur einen lokalen Nutzer gibt.
-5. **Export/Import als JSON**: Backup und Umzugsweg zugleich. Das Backup enthält Sammlung und Decks (Format-Version 2), ein Import ersetzt beides gemeinsam.
+5. **Export/Import als JSON**: Backup und Umzugsweg zugleich. Das Backup enthält Sammlung, Decks und Quellen (Format-Version 3), ein Import ersetzt alles gemeinsam. Ältere Versionen lassen sich weiter laden.
 6. Keine hartcodierten Werte, wo sie sich ändern können (Sets, Seltenheiten usw. kommen aus den Daten).
 7. Saubere Trennung: reine Hilfsfunktionen (Filtern, Zählen, Sortieren) getrennt von Darstellung und Speicherung.
 
@@ -74,6 +78,8 @@ Die App muss weiterhin ohne Anmeldung und ohne Internet voll nutzbar bleiben.
 - [x] Kartenbilder (über Kairos Archive, siehe „Kartendaten“): Vorschaubilder, Großansicht, Bild-Cache im Service Worker
 - [x] Set-Fortschritt („Was fehlt mir noch?“): Reiter „Sets“ in der Sammlung, Sammelordner und Liste
 - [x] Schnellerfassung: Reiter „Erfassen“ in der Suche, um einen Kartenstapel schnell einzutragen
+- [x] Herkunft der Karten: Reiter „Quellen“ in der Sammlung, Filter „Herkunft“, Aufschlüsselung pro Druck, Sammelzuordnung, aktive Herkunft beim Erfassen
+- [ ] Volltextsuche im Kartentext und eigene Schlagworte (Tags) pro Karte, z. B. „removal“ (Tags gehören zur Karte, nicht zum Sammlungseintrag: eigene Tabelle)
 - [ ] Wunschliste
 - [ ] Tauschliste (Vorbereitung für Phase 2)
 - [ ] Zustand und Notiz eines Sammlungseintrags bearbeiten
@@ -104,7 +110,7 @@ Die App muss weiterhin ohne Anmeldung und ohne Internet voll nutzbar bleiben.
 ## Online-Teil (Supabase)
 - Konten lege ich selbst im Supabase-Dashboard an. Es gibt keine Registrierung in der App und keine Mails.
 - Alle angemeldeten Nutzer dürfen Profile, Sammlungen und Decks aller anderen lesen („Freunde“), ändern darf jeder nur seine eigenen Daten.
-- Die Tabellen und Zugriffsregeln stehen als SQL in `supabase/` und werden einmalig im SQL Editor von Supabase ausgeführt, in der Reihenfolge der Dateinamen (`schema.sql`, dann `002_decks.sql`). Neue Änderungen kommen als weitere nummerierte Datei dazu (`003_….sql`). Diese Dateien gehören nicht zur App und stehen nicht in `sw.js`.
+- Die Tabellen und Zugriffsregeln stehen als SQL in `supabase/` und werden einmalig im SQL Editor von Supabase ausgeführt, in der Reihenfolge der Dateinamen (`schema.sql`, dann `002_decks.sql`, dann `003_sources.sql`). Neue Änderungen kommen als weitere nummerierte Datei dazu (`003_….sql`). Diese Dateien gehören nicht zur App und stehen nicht in `sw.js`.
 - Die Grenzen (z. B. maximale Länge von Namen und Notizen, Anzahl der Einträge) stehen sowohl in der Datenbank als auch in der App. Wer sie ändert, ändert beide Stellen.
 
 ## Ordnerstruktur
@@ -122,8 +128,8 @@ js/cardImport.js     API abrufen und ins eigene Format umwandeln (inkl. Bild-Zuo
 js/cardImages.js     einzige Stelle, die Bildadressen baut, und Bildnachweis
 js/backup.js         Export/Import von Sammlung und Decks als JSON
 js/logic/            reine Hilfsfunktionen (filter.js, sort.js, stats.js, sync.js, decks.js, compare.js,
-                     sets.js, quickAdd.js)
-js/views/            Darstellung (searchView.js, quickAddView.js, collectionView.js, setProgressView.js,
+                     sets.js, quickAdd.js, sources.js)
+js/views/            Darstellung (searchView.js, quickAddView.js, collectionView.js, setProgressView.js, sourcesView.js,
                      deckView.js, deckEditor.js, friendsView.js, friendDeckView.js, settingsView.js,
                      accountView.js) und gemeinsame Bausteine (cardList.js, deckParts.js, imageViewer.js, ui.js)
 js/vendor/           Fremdbibliotheken als lokale Kopie mit Lizenz (idb, supabase-js)
