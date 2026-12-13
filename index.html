@@ -39,8 +39,8 @@
           <!-- enterkeyhint: Android-Tastatur zeigt eine Lupe statt "Enter" -->
           <input type="search" id="search-query" placeholder="Kartenname …"
                  aria-label="Kartenname" autocomplete="off" enterkeyhint="search">
-          <!-- Filterzeile (Set, Seltenheit, Element): baut cardFilters.js -->
-          <div id="search-filters" class="filter-row"></div>
+          <!-- Filter (Set, Seltenheit, Element, Kartentext): baut cardFilters.js -->
+          <div id="search-filters"></div>
         </div>
 
         <p id="search-status" class="list-status" role="status">Wird geladen …</p>
@@ -96,8 +96,8 @@
         <div class="search-controls">
           <input type="search" id="collection-query" placeholder="In meiner Sammlung suchen …"
                  aria-label="In meiner Sammlung suchen" autocomplete="off" enterkeyhint="search">
-          <!-- Dieselbe Filterzeile wie in der Suche (cardFilters.js), dazu die Herkunft -->
-          <div id="collection-filters" class="filter-row"></div>
+          <!-- Dieselben Filter wie in der Suche (cardFilters.js), dazu die Herkunft -->
+          <div id="collection-filters"></div>
           <select id="collection-source-filter" aria-label="Herkunft" hidden></select>
         </div>
 

@@ -11,7 +11,7 @@ export function normalizeText(text) {
 
 // Bereitet Karten und Drucke einmalig für die Suche auf.
 // Ergebnis: eine nach Namen sortierte Liste von "Einträgen":
-//   { card, printings: sortierte Drucke der Karte, searchName,
+//   { card, printings: sortierte Drucke der Karte, searchName, searchText (Kartentext),
 //     setCodes: Set mit allen Set-Codes, sets: [{ code, name }] }
 export function buildSearchEntries(cards, printings) {
   // Drucke nach Karten-ID gruppieren
@@ -37,12 +37,26 @@ export function buildSearchEntries(cards, printings) {
       card,
       printings: cardPrintings,
       searchName: normalizeText(card.name),
+      searchText: buildSearchText(card),
       setCodes: new Set(setMap.keys()),
       sets,
     };
   });
 
   return sortByName(entries, (entry) => entry.card.name);
+}
+
+// Durchsuchbarer Kartentext: Regeltext, Keywords, Untertypen und Typ, bei doppelseitigen
+// Karten auch von der Rückseite. Einmal vorbereitet, damit die Suche beim Tippen schnell bleibt.
+function buildSearchText(card) {
+  const parts = [];
+  for (const side of [card, card.back]) {
+    if (!side) continue;
+    parts.push(side.rules, side.type, ...(side.keywords ?? []), ...(side.subtypes ?? []));
+  }
+  // Nur Text übernehmen (falls die API einmal etwas anderes liefert); " | " trennt die Teile,
+  // damit ein Suchbegriff nicht über zwei Teile hinweg passt
+  return normalizeText(parts.filter((part) => typeof part === 'string' && part).join(' | '));
 }
 
 // Ermittelt aus den Daten, welche Sets, Seltenheiten, Elemente, Kartenarten und Finishes es gibt.
@@ -75,13 +89,16 @@ export function getFilterOptions(entries) {
 }
 
 // Filtert die Einträge. Leere Kriterien ('' oder undefined) bedeuten "alle".
-//   criteria = { query, setCode, rarity, element, category }
+//   criteria = { query, text, setCode, rarity, element, category }
+//   query = Teil des Kartennamens, text = Teil des Kartentexts (z. B. "submerge")
 export function filterEntries(entries, criteria) {
   const query = normalizeText(criteria.query ?? '');
+  const text = normalizeText(criteria.text ?? '');
   const { setCode, rarity, element, category } = criteria;
 
   return entries.filter((entry) =>
     (!query || entry.searchName.includes(query)) &&
+    (!text || entry.searchText.includes(text)) &&
     (!setCode || entry.setCodes.has(setCode)) &&
     (!rarity || entry.card.rarity === rarity) &&
     (!element || entry.card.elements.includes(element)) &&

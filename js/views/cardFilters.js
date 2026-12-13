@@ -1,4 +1,5 @@
-// cardFilters.js – gemeinsame Filterzeile (Set, Seltenheit, Element) für Kartenlisten.
+// cardFilters.js – gemeinsame Filter für Kartenlisten: Auswahllisten (Set, Seltenheit, Element)
+// und ein Suchfeld für den Kartentext (Regeltext, Keywords wie "submerge", Untertypen).
 // Wird von "Suche → Suchen" und "Sammlung → Karten" benutzt, damit beide immer
 // dieselben Filter haben. Ein neuer Filter kommt nur hier in die Liste FILTERS.
 // Die eigentliche Filterlogik steht in logic/filter.js (filterEntries).
@@ -27,22 +28,35 @@ const FILTERS = [
   },
 ];
 
-// Baut die Filterzeile in den Platzhalter container.
-// onChange wird bei jeder geänderten Auswahl aufgerufen.
+// Baut die Filter in den Platzhalter container.
+// onChange wird bei jeder geänderten Auswahl und jeder Eingabe im Textfeld aufgerufen.
 // Rückgabe:
 //   fill(entries)  – Auswahllisten aus diesen Karten füllen (bisherige Auswahl bleibt, falls möglich)
-//   criteria()     – gewählte Werte, z. B. { setCode: 'ALP', rarity: '', element: 'fire' }
+//   criteria()     – gewählte Werte, z. B. { setCode: 'ALP', rarity: '', element: 'fire', text: 'submerge' }
 //   isActive()     – ist mindestens ein Filter gesetzt?
 export function createCardFilters(container, onChange) {
-  container.classList.add('filter-row');
+  container.classList.add('card-filters');
 
+  const row = document.createElement('div');
+  row.className = 'filter-row';
   const selects = FILTERS.map((filter) => {
     const select = document.createElement('select');
     select.setAttribute('aria-label', filter.label);
     select.addEventListener('change', onChange);
     return select;
   });
-  container.replaceChildren(...selects);
+  row.replaceChildren(...selects);
+
+  // Suche im Kartentext: eigenes Feld, damit die Namenssuche schnell und eindeutig bleibt
+  const textInput = document.createElement('input');
+  textInput.type = 'search';
+  textInput.placeholder = 'Kartentext, z. B. submerge …';
+  textInput.setAttribute('aria-label', 'Im Kartentext suchen');
+  textInput.autocomplete = 'off';
+  textInput.setAttribute('enterkeyhint', 'search');   // Android-Tastatur zeigt eine Lupe
+  textInput.addEventListener('input', onChange);
+
+  container.replaceChildren(row, textInput);
 
   return {
     fill(entries) {
@@ -50,10 +64,13 @@ export function createCardFilters(container, onChange) {
       FILTERS.forEach((filter, i) => fillSelect(selects[i], filter.all, filter.options(options)));
     },
     criteria() {
-      return Object.fromEntries(FILTERS.map((filter, i) => [filter.key, selects[i].value]));
+      return {
+        ...Object.fromEntries(FILTERS.map((filter, i) => [filter.key, selects[i].value])),
+        text: textInput.value,
+      };
     },
     isActive() {
-      return selects.some((select) => select.value !== '');
+      return selects.some((select) => select.value !== '') || textInput.value.trim() !== '';
     },
   };
 }

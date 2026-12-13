@@ -263,6 +263,13 @@ main {
   font-size: 16px;
 }
 
+/* Gemeinsame Filter (cardFilters.js): Filterzeile und Kartentext-Feld untereinander */
+.card-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 /* Drei Filter nebeneinander, jeder gleich breit */
 .filter-row {
   display: grid;
