@@ -1,5 +1,5 @@
 // cardFilters.js – gemeinsame Filter für Kartenlisten: Auswahllisten (Set, Typ, Seltenheit, Element)
-// und ein Suchfeld für den Kartentext (Regeltext, Keywords wie "submerge", Untertypen).
+// und ein Suchfeld für den Kartentext (Regeltext, Keywords wie "submerge", Untertypen, eigene Schlagworte).
 // Wird von "Suche → Suchen" und "Sammlung → Karten" benutzt, damit beide immer
 // dieselben Filter haben. Ein neuer Filter kommt nur hier in die Liste FILTERS.
 // Die eigentliche Filterlogik steht in logic/filter.js (filterEntries).
@@ -7,7 +7,7 @@
 import { getFilterOptions } from '../logic/filter.js';
 import { elementLabel } from './cardList.js';
 import { fillSelect } from './ui.js';
-import { loadCardTags } from './cardTags.js';
+import { loadCardTags, getTagMap } from './cardTags.js';
 
 // Ein Eintrag pro Auswahlliste:
 //   key     = Name des Kriteriums für filterEntries()
@@ -55,7 +55,7 @@ export function createCardFilters(container, onChange) {
   // Suche im Kartentext: eigenes Feld, damit die Namenssuche schnell und eindeutig bleibt
   const textInput = document.createElement('input');
   textInput.type = 'search';
-  textInput.placeholder = 'Kartentext, z. B. minion submerge …';
+  textInput.placeholder = 'Kartentext oder Schlagwort …';
   textInput.setAttribute('aria-label', 'Im Kartentext suchen');
   textInput.autocomplete = 'off';
   textInput.setAttribute('enterkeyhint', 'search');   // Android-Tastatur zeigt eine Lupe
@@ -82,6 +82,7 @@ export function createCardFilters(container, onChange) {
       return {
         ...Object.fromEntries(FILTERS.map((filter, i) => [filter.key, selects[i].value])),
         text: textInput.value,
+        tagsByCard: getTagMap(),   // das Kartentext-Feld findet auch eigene Schlagworte
       };
     },
     isActive() {

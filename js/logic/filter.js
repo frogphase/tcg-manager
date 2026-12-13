@@ -92,18 +92,25 @@ export function getFilterOptions(entries) {
 }
 
 // Filtert die Einträge. Leere Kriterien ('' oder undefined) bedeuten "alle".
-//   criteria = { query, text, setCode, rarity, element, category, type }
+//   criteria = { query, text, setCode, rarity, element, category, type, tagsByCard }
 //   query = Teil des Kartennamens
 //   text  = Wörter aus dem Kartentext, getrennt durch Leerzeichen oder Komma; jedes Wort muss
-//           vorkommen, egal in welcher Reihenfolge (z. B. "minion submerge" oder "submerge, water")
+//           vorkommen, egal in welcher Reihenfolge (z. B. "minion submerge" oder "submerge, water").
+//           Gesucht wird auch in den eigenen Schlagworten der Karte.
+//   tagsByCard = Map card_id → eigene Schlagworte (optional)
 export function filterEntries(entries, criteria) {
   const query = normalizeText(criteria.query ?? '');
   const words = normalizeText(criteria.text ?? '').split(/[\s,]+/).filter(Boolean);
-  const { setCode, rarity, element, category, type } = criteria;
+  const { setCode, rarity, element, category, type, tagsByCard } = criteria;
+  // Kartentext plus eigene Schlagworte, in die bei der Suche geschaut wird
+  const textOf = (entry) => {
+    const tags = tagsByCard?.get(entry.card.id);
+    return tags?.length ? `${entry.searchText} | ${normalizeText(tags.join(' | '))}` : entry.searchText;
+  };
 
   return entries.filter((entry) =>
     (!query || entry.searchName.includes(query)) &&
-    words.every((word) => entry.searchText.includes(word)) &&
+    (words.length === 0 || words.every((word) => textOf(entry).includes(word))) &&
     (!setCode || entry.setCodes.has(setCode)) &&
     (!rarity || entry.card.rarity === rarity) &&
     (!element || entry.card.elements.includes(element)) &&
