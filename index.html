@@ -344,7 +344,12 @@
                    placeholder="z. B. Spieleabend, 3 Matches" aria-label="Titel" enterkeyhint="done">
           </div>
           <!-- Typ (optional): Tipp-Knöpfe, baut diaryView.js -->
-          <div id="diary-quick-kind" class="diary-kind-picker" role="group" aria-label="Typ (optional)"></div>
+          <div id="diary-quick-kind" class="diary-kind-picker" role="group" aria-label="Typ (optional)"
+               data-price-field="diary-quick-price-field"></div>
+          <!-- Nur beim Typ "Kauf" sichtbar -->
+          <label id="diary-quick-price-field" class="field" hidden>Preis in € (optional)
+            <input type="text" id="diary-quick-price" inputmode="decimal" maxlength="15" placeholder="z. B. 119,90">
+          </label>
           <button type="submit" id="diary-quick-button" class="button">Eintragen</button>
           <p id="diary-quick-message" class="message" role="status"></p>
         </form>
@@ -362,8 +367,13 @@
 
         <form id="diary-form" autocomplete="off" hidden>
           <div class="field">Typ
-            <div id="diary-kind" class="diary-kind-picker" role="group" aria-label="Typ"></div>
+            <div id="diary-kind" class="diary-kind-picker" role="group" aria-label="Typ"
+                 data-price-field="diary-price-field"></div>
           </div>
+          <!-- Nur beim Typ "Kauf" sichtbar -->
+          <label id="diary-price-field" class="field" hidden>Preis in € (optional)
+            <input type="text" id="diary-price" inputmode="decimal" maxlength="15" placeholder="z. B. 119,90">
+          </label>
           <label class="field">Datum
             <input type="date" id="diary-date" required>
           </label>

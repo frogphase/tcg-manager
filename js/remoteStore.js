@@ -207,7 +207,7 @@ export const deleteCardTagRows = (ids) => deleteRows('card_tags', ids);
 
 // ===== Tagebuch =====
 
-const DIARY_COLUMNS = 'id,user_id,entry_date,title,kind,place,deck_id,deck_snapshot,matches,source_id,placement,note,created_at,updated_at';
+const DIARY_COLUMNS = 'id,user_id,entry_date,title,kind,price,place,deck_id,deck_snapshot,matches,source_id,placement,note,created_at,updated_at';
 // Ein Eintrag kann einen ganzen Deck-Stand enthalten (bis 64 KB), deshalb wenige pro Anfrage
 const DIARY_UPSERT_CHUNK = 20;
 

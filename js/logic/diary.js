@@ -7,6 +7,7 @@
 //     entry_date: '2026-12-13',          // Pflicht, Format JJJJ-MM-TT
 //     title: 'Spieleabend, 3 Matches',   // Pflicht
 //     kind: 'play',                      // Typ (siehe DIARY_KINDS), null = kein Typ
+//     price: 119.9,                      // Preis in Euro, nur beim Typ "Kauf", sonst null
 //     place: '',                         // Ort / Event, '' = keine Angabe
 //     deck_id: null,                     // gespieltes Deck (kann später gelöscht sein)
 //     deck_snapshot: null,               // eingefrorener Stand des Decks, siehe makeDeckSnapshot
@@ -50,6 +51,44 @@ export const DIARY_KIND_LABELS = {
 // Unbekannte Typen (z. B. aus einer neueren App-Version) gelten als "kein Typ"
 export const normalizeKind = (kind) => (DIARY_KINDS.includes(kind) ? kind : null);
 
+// Typen, bei denen es das Feld "Preis" gibt
+export const KINDS_WITH_PRICE = ['purchase'];
+
+// Höchster Preis (wie in der Datenbank, supabase/007_diary_price.sql: numeric(10,2))
+export const MAX_PRICE = 99999999.99;
+
+// Preis aus der Eingabe lesen: "119,90", "119.90", "120 €" → 119.9. Leer → null.
+// Wirft einen Fehler, wenn es keine gültige Zahl ist.
+export function parsePrice(value) {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || value < 0 || value > MAX_PRICE) throw new Error('Der Preis ist ungültig.');
+    return Math.round(value * 100) / 100;
+  }
+  const text = String(value).replace(/€|eur/gi, '').replace(/\s/g, '');
+  if (text === '') return null;
+  // Deutsches Komma als Dezimaltrenner; Tausenderpunkte ("1.299,00") vorher entfernen
+  const normalized = text.includes(',') ? text.replace(/\./g, '').replace(',', '.') : text;
+  if (!/^\d+(\.\d{1,2})?$/.test(normalized)) {
+    throw new Error('Der Preis ist ungültig. Bitte z. B. „119,90“ eingeben.');
+  }
+  return parsePrice(Number(normalized));
+}
+
+// Preis vom Server oder aus einem Backup bereinigen: Zahl oder null (nie ein Fehler)
+export function normalizePrice(value) {
+  try {
+    return parsePrice(value === null || value === undefined ? null : Number(value));
+  } catch {
+    return null;
+  }
+}
+
+// 119.9 → "119,90 €"
+export function formatPrice(price) {
+  return price.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+}
+
 // Mögliche Ergebnisse eines Matches, in dieser Reihenfolge angezeigt
 export const MATCH_RESULTS = ['win', 'loss', 'draw'];
 export const MATCH_RESULT_LABELS = { win: 'Sieg', loss: 'Niederlage', draw: 'Unentschieden' };
@@ -87,7 +126,8 @@ export function makeDeckSnapshot(deck, now) {
 }
 
 // Prüft und bereinigt die Felder, die man selbst eingibt.
-// Liefert { entry_date, title, kind, place, placement, note, matches }. Wirft einen Fehler mit
+// Liefert { entry_date, title, kind, price, place, placement, note, matches }.
+// Den Preis gibt es nur bei Typen aus KINDS_WITH_PRICE, sonst ist er null. Wirft einen Fehler mit
 // verständlicher Meldung, wenn etwas nicht passt.
 export function cleanDiaryFields(input) {
   const title = cleanText(input.title);
@@ -117,8 +157,11 @@ export function cleanDiaryFields(input) {
     throw new Error(`Ein Gegner darf höchstens ${MAX_OPPONENT_LENGTH} Zeichen lang sein.`);
   }
 
+  const kind = normalizeKind(input.kind);
   return {
-    entry_date: entryDate, title, kind: normalizeKind(input.kind), place, placement, note,
+    entry_date: entryDate, title, kind,
+    price: KINDS_WITH_PRICE.includes(kind) ? parsePrice(input.price) : null,
+    place, placement, note,
     matches: normalizeMatches(rawMatches),
   };
 }
@@ -209,6 +252,7 @@ export function groupByMonth(entries) {
 // Leere Angaben fehlen einfach. Die Bilanz (2–1) zeigt die Liste extra rechts.
 export function entryMetaParts(entry) {
   const parts = [];
+  if (entry.price !== null && entry.price !== undefined) parts.push(formatPrice(entry.price));
   if (entry.place) parts.push(entry.place);
   if (entry.deck_snapshot) parts.push(entry.deck_snapshot.name);
   if (entry.placement) parts.push(`Platz ${entry.placement}`);

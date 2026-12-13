@@ -13,7 +13,7 @@ import {
 } from '../storage.js';
 import {
   recordText, deckDiff, todayIso, formatLongDate, MATCH_RESULTS, MATCH_RESULT_LABELS, MATCH_RESULT_SHORT,
-  MAX_DIARY_MATCHES, MAX_OPPONENT_LENGTH, DIARY_KINDS, DIARY_KIND_LABELS,
+  MAX_DIARY_MATCHES, MAX_OPPONENT_LENGTH, DIARY_KINDS, DIARY_KIND_LABELS, KINDS_WITH_PRICE,
 } from '../logic/diary.js';
 import { sortDecks } from '../logic/decks.js';
 import { copiesBySource, kindSuggestions, sortSources, formatSourceDate } from '../logic/sources.js';
@@ -102,11 +102,18 @@ function buildKindPicker(container) {
   }));
 }
 
+// Setzt die Auswahl und blendet das Feld "Preis" ein, wenn der Typ einen Preis hat (Kauf)
 function setPickedKind(container, kind) {
   for (const button of container.children) {
     button.setAttribute('aria-pressed', String(button.dataset.kind === kind));
   }
+  const priceField = el(container.dataset.priceField);
+  if (priceField) priceField.hidden = !KINDS_WITH_PRICE.includes(kind);
 }
+
+// 119.9 → "119,90" fürs Eingabefeld (ohne €-Zeichen)
+const priceInputText = (price) => (price === null || price === undefined
+  ? '' : price.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false }));
 
 function pickedKind(container) {
   return [...container.children].find((b) => b.getAttribute('aria-pressed') === 'true')?.dataset.kind ?? null;
@@ -122,8 +129,10 @@ async function handleQuickSubmit(event) {
       entry_date: el('diary-quick-date').value,
       title: el('diary-quick-title').value,
       kind: pickedKind(el('diary-quick-kind')),
+      price: el('diary-quick-price').value,
     });
     el('diary-quick-title').value = '';
+    el('diary-quick-price').value = '';
     setPickedKind(el('diary-quick-kind'), null);
     showMessage(messageEl, 'Eingetragen. Tippe den Eintrag an, um Details zu ergänzen.', 'success');
     await showList();
@@ -288,6 +297,7 @@ function fillForm() {
   el('diary-form').hidden = false;
   el('diary-delete-button').hidden = false;
   setPickedKind(el('diary-kind'), entry.kind);
+  el('diary-price').value = priceInputText(entry.price);
   el('diary-date').value = entry.entry_date;
   el('diary-title').value = entry.title;
   el('diary-place').value = entry.place;
@@ -495,6 +505,7 @@ function formFields() {
     entry_date: el('diary-date').value,
     title: el('diary-title').value,
     kind: pickedKind(el('diary-kind')),
+    price: el('diary-price').value,
     place: el('diary-place').value,
     placement: el('diary-placement').value,
     note: el('diary-note').value,

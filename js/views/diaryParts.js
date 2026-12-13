@@ -10,7 +10,7 @@
 
 import {
   groupByMonth, dateParts, entryMetaParts, matchRecord, recordText, MATCH_RESULT_LABELS, MATCH_RESULT_SHORT,
-  DIARY_KIND_LABELS,
+  DIARY_KIND_LABELS, formatPrice,
 } from '../logic/diary.js';
 import { groupDeckCards, countSections, deckCountsText, SECTION_LABELS } from '../logic/decks.js';
 import { make } from './cardList.js';
@@ -126,6 +126,7 @@ export function renderEntrySections(entry, context) {
     row.append(make('span', 'diary-fact-label', label), make('span', 'diary-fact-value', value));
     return row;
   };
+  if (entry.price !== null && entry.price !== undefined) facts.push(fact('Preis', formatPrice(entry.price)));
   if (entry.place) facts.push(fact('Ort / Event', entry.place));
   if (entry.placement) facts.push(fact('Platzierung', entry.placement));
   if (entry.matches.length > 0) {

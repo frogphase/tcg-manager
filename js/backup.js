@@ -84,6 +84,7 @@ export function buildBackup({ collection, decks, sources = [], cardTags = [], di
       entry_date: entry.entry_date,
       title: entry.title,
       kind: entry.kind ?? null,
+      price: entry.price ?? null,
       place: entry.place,
       deck_id: entry.deck_id,
       deck_snapshot: entry.deck_snapshot,

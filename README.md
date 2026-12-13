@@ -43,4 +43,4 @@ Dann `http://localhost:3000` öffnen. Ein lokaler Server ist nötig, weil der Br
 
 HTML, CSS und JavaScript ohne Framework und ohne Build-Schritt. Zum Speichern dient IndexedDB über die Bibliothek [idb](https://github.com/jakearchibald/idb) (ISC-Lizenz, liegt in `js/vendor/`). Für die Online-Funktionen kommt [supabase-js](https://github.com/supabase/supabase-js) dazu (MIT-Lizenz, ebenfalls als lokale Kopie in `js/vendor/`).
 
-Die Datenbank-Tabellen und Zugriffsregeln (Row Level Security) stehen in `supabase/` und werden einmalig im SQL Editor von Supabase ausgeführt: zuerst `schema.sql`, dann `002_decks.sql`, dann `003_sources.sql`, dann `004_card_tags.sql`, dann `005_diary.sql`, dann `006_diary_kind.sql`.
+Die Datenbank-Tabellen und Zugriffsregeln (Row Level Security) stehen in `supabase/` und werden einmalig im SQL Editor von Supabase ausgeführt: zuerst `schema.sql`, dann `002_decks.sql`, dann `003_sources.sql`, dann `004_card_tags.sql`, dann `005_diary.sql`, dann `006_diary_kind.sql`, dann `007_diary_price.sql`.
