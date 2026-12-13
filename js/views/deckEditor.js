@@ -7,15 +7,16 @@
 // (setEditorState) und meldet jede Änderung der Kartenliste über onCardsChange zurück.
 // deckView.js speichert dann und ruft setEditorState mit dem neuen Stand auf.
 
-import { filterEntries, getFilterOptions } from '../logic/filter.js';
+import { filterEntries } from '../logic/filter.js';
 import {
   groupDeckCards, changeDeckCard, moveDeckCard, moveTarget, canAddCopy, copyLimit,
   copiesInDeck, defaultSection, missingCards, SECTION_LABELS,
 } from '../logic/decks.js';
 import { compareText } from '../logic/sort.js';
-import { make, cardDetailsText, elementLabel } from './cardList.js';
-import { fillSelect, showMessage } from './ui.js';
+import { make, cardDetailsText } from './cardList.js';
+import { showMessage } from './ui.js';
 import { copyDeckList } from './deckParts.js';
+import { createCardFilters } from './cardFilters.js';
 
 const ADD_PAGE_SIZE = 50;   // so viele Suchtreffer auf einmal
 
@@ -27,6 +28,7 @@ let onCardsChange = () => {};
 let activeTab = 'cards';
 let addLimit = ADD_PAGE_SIZE;
 let filterOptionsFor = null;   // für welche entries die Auswahllisten gefüllt sind
+let filters = null;            // dieselben Filter wie in der Suche, siehe cardFilters.js
 
 const el = (id) => document.getElementById(id);
 const formatNumber = (n) => n.toLocaleString('de-DE');
@@ -151,11 +153,7 @@ function handleCopy() {
 function fillFilterOptions() {
   if (filterOptionsFor === state.entries) return;
   filterOptionsFor = state.entries;
-  const { categories, elements } = getFilterOptions(state.entries);
-  fillSelect(el('deck-add-category'), 'Alle Kartenarten',
-    categories.map((c) => ({ value: c, label: c })));
-  fillSelect(el('deck-add-element'), 'Alle Elemente',
-    elements.map((e) => ({ value: e, label: elementLabel(e) })));
+  filters.fill(state.entries);
 }
 
 function renderAddTab() {
@@ -170,8 +168,7 @@ function renderAddTab() {
 
   const results = filterEntries(state.entries, {
     query: el('deck-add-query').value,
-    category: el('deck-add-category').value,
-    element: el('deck-add-element').value,
+    ...filters.criteria(),
   });
   const shown = results.slice(0, addLimit);
   el('deck-add-results').replaceChildren(...shown.map((entry) => renderAddRow(entry.card)));
@@ -272,8 +269,7 @@ export function resetEditor() {
   el('deck-copy-text').value = '';
   addLimit = ADD_PAGE_SIZE;
   el('deck-add-query').value = '';
-  el('deck-add-category').value = '';
-  el('deck-add-element').value = '';
+  filters.reset();
 }
 
 // Neuer Stand (Deck geladen oder geändert) → sichtbaren Reiter neu aufbauen
@@ -297,8 +293,7 @@ export function initDeckEditor({ onCardsChange: callback }) {
     render();
   };
   el('deck-add-query').addEventListener('input', onFilterChange);
-  el('deck-add-category').addEventListener('change', onFilterChange);
-  el('deck-add-element').addEventListener('change', onFilterChange);
+  filters = createCardFilters(el('deck-add-filters'), onFilterChange, { queryInput: el('deck-add-query') });
   el('deck-add-more').addEventListener('click', () => {
     addLimit += ADD_PAGE_SIZE;
     render();

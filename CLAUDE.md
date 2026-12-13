@@ -81,6 +81,7 @@ Die App muss weiterhin ohne Anmeldung und ohne Internet voll nutzbar bleiben.
 - [x] Schnellerfassung: Reiter „Erfassen“ in der Suche, um einen Kartenstapel schnell einzutragen
 - [x] Herkunft der Karten: Reiter „Quellen“ in der Sammlung, Filter „Herkunft“, Aufschlüsselung pro Druck, Sammelzuordnung, aktive Herkunft beim Erfassen
 - [x] Volltextsuche im Kartentext: Feld „Kartentext“ im gemeinsamen Filter-Baustein (`cardFilters.js`), sucht in Regeltext, Keywords und Untertypen; mehrere Wörter (Leerzeichen oder Komma) müssen alle vorkommen. Dazu Filter „Typ“ (Minion, Magic …)
+- [x] Einklappbare Filter: Knopf „Filter (n)“ neben dem Namensfeld; Suche, Sammlung und Deck → Hinzufügen benutzen alle denselben Filter-Baustein (`cardFilters.js`)
 - [x] Eigene Schlagworte (Tags) pro Karte, z. B. „removal“: Tabelle `card_tags` (ein Datensatz pro Nutzer und Karte mit Liste), Bearbeiten in der aufgeklappten Karte, Suche über das Feld „Kartentext“
 - [ ] Wunschliste
 - [ ] Tauschliste (Vorbereitung für Phase 2)

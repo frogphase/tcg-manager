@@ -291,10 +291,8 @@
             <div class="search-controls">
               <input type="search" id="deck-add-query" placeholder="Kartenname …"
                      aria-label="Kartenname" autocomplete="off" enterkeyhint="search">
-              <div class="filter-row filter-row-2">
-                <select id="deck-add-category" aria-label="Kartenart"></select>
-                <select id="deck-add-element" aria-label="Element"></select>
-              </div>
+              <!-- Dieselben Filter wie in der Suche (Set, Typ, Seltenheit, Element, Kartentext): baut cardFilters.js -->
+              <div id="deck-add-filters"></div>
             </div>
             <p id="deck-add-status" class="list-status" role="status"></p>
             <ul id="deck-add-results" class="card-list"></ul>
