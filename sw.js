@@ -111,8 +111,13 @@ async function networkFirst(event) {
   const request = event.request;
   const cache = await caches.open(CACHE_NAME);
 
-  // Netzwerk-Anfrage starten; erfolgreiche Antworten im Cache aktualisieren
-  const networkPromise = fetch(request).then(async (response) => {
+  // Netzwerk-Anfrage starten; erfolgreiche Antworten im Cache aktualisieren.
+  // cache: 'no-cache' = beim Server nachfragen, ob sich die Datei geändert hat, statt den
+  // normalen Browser-Zwischenspeicher zu nehmen. GitHub Pages erlaubt dem Browser sonst,
+  // Dateien bis zu 10 Minuten ungeprüft wiederzuverwenden. Dann passte nach einem Update
+  // z. B. die neue index.html nicht zum alten JavaScript. Unveränderte Dateien kosten
+  // dabei kaum Daten (der Server antwortet nur "unverändert").
+  const networkPromise = fetch(request, { cache: 'no-cache' }).then(async (response) => {
     if (response.ok) {
       try {
         // clone(): Eine Antwort kann nur einmal gelesen werden – eine Kopie für den Cache
