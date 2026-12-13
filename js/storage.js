@@ -18,7 +18,7 @@ import {
   COLLECTION_TABLE, DECKS_TABLE, SOURCES_TABLE,
 } from './logic/sync.js';
 import { normalizeDeckCards, MAX_DECK_NAME_LENGTH, MAX_DECK_NOTE_LENGTH } from './logic/decks.js';
-import { cleanSourceFields } from './logic/sources.js';
+import { cleanSourceFields, planQuantityChange } from './logic/sources.js';
 
 const DB_NAME = 'sorcery-manager';
 // Bei jeder Änderung am Aufbau der Datenbank (neuer Store, neuer Index) wird die Version erhöht
@@ -167,47 +167,104 @@ export async function getCollection() {
 }
 
 // Ändert die Anzahl eines Drucks in der Sammlung um delta (z. B. +1 oder -1).
-// - Gibt es noch keinen Eintrag und delta > 0: neuer Eintrag mit eigener UUID.
+//   options.sourceId = undefined: automatisch. Plus geht an "Herkunft unbekannt",
+//                      Minus nimmt zuerst Exemplare ohne Herkunft, dann das zuletzt hinzugefügte
+//                      (siehe planQuantityChange in logic/sources.js).
+//                      null oder Quellen-ID: genau diese Herkunft ändern.
+// Pro Druck gibt es einen Eintrag je Herkunft.
+// - Gibt es noch keinen passenden Eintrag: neuer Eintrag mit eigener UUID.
 // - Fällt die Anzahl auf 0: Eintrag wird gelöscht. Angemeldet wird er nur als gelöscht
 //   markiert, bis das Löschen beim Server angekommen ist.
-// Liefert die neue Anzahl.
+// Liefert die neue GESAMT-Anzahl des Drucks (über alle Herkünfte).
 //
 // Nachsehen und Ändern laufen in EINER Transaktion. IndexedDB arbeitet solche
 // Transaktionen nacheinander ab. So entstehen bei schnellem Doppeltipp auf "+"
 // keine zwei Einträge (Race Condition).
-export async function changeQuantity(printingId, delta) {
+export async function changeQuantity(printingId, delta, options = {}) {
+  const db = await getDB();
+  const tx = db.transaction(['collection', 'sources'], 'readwrite');
+  try {
+    const result = await applyQuantityChanges(tx, printingId,
+      (entries) => planQuantityChange(entries, delta, options.sourceId));
+    await tx.done;
+    if (result.changed && isSynced(currentUserId())) requestSync();
+    return result.total;
+  } catch (error) {
+    // Die Transaktion bricht bei einem Fehler von selbst ab.
+    // tx.done "abholen", damit kein unbehandelter Fehler in der Konsole landet.
+    tx.done.catch(() => {});
+    throw error;
+  }
+}
+
+// Verschiebt ALLE Exemplare eines Drucks von einer Herkunft zu einer anderen
+// (null = Herkunft unbekannt). Liefert die neue Gesamt-Anzahl (bleibt gleich).
+export async function moveCopies(printingId, fromSourceId, toSourceId) {
+  const db = await getDB();
+  const tx = db.transaction(['collection', 'sources'], 'readwrite');
+  try {
+    const result = await applyQuantityChanges(tx, printingId, (entries) => {
+      const quantityOf = (id) => entries.find((e) => (e.source_id ?? null) === id)?.quantity ?? 0;
+      const moving = quantityOf(fromSourceId);
+      if (moving === 0 || fromSourceId === toSourceId) return [];
+      return [
+        { source_id: fromSourceId, quantity: 0 },
+        { source_id: toSourceId, quantity: Math.min(MAX_QUANTITY, quantityOf(toSourceId) + moving) },
+      ];
+    });
+    await tx.done;
+    if (result.changed && isSynced(currentUserId())) requestSync();
+    return result.total;
+  } catch (error) {
+    tx.done.catch(() => {});
+    throw error;
+  }
+}
+
+// Gemeinsamer Teil von changeQuantity und moveCopies (innerhalb einer laufenden Transaktion).
+//   plan(entries) liefert [{ source_id, quantity }] (siehe planQuantityChange)
+// Liefert { changed, total }.
+async function applyQuantityChanges(tx, printingId, plan) {
   const userId = currentUserId();
   const synced = isSynced(userId);
-  const db = await getDB();
-  const tx = db.transaction('collection', 'readwrite');
-  const store = tx.store;
+  const store = tx.objectStore('collection');
+  const now = new Date().toISOString();
 
-  try {
-    const entries = (await store.index('printing_id').getAll(printingId))
-      .filter((e) => e.user_id === userId);
+  const all = (await store.index('printing_id').getAll(printingId)).filter((e) => e.user_id === userId);
+  const changes = plan(all.filter((e) => !e.deleted));
+
+  // Nur auf eigene, vorhandene Quellen verweisen (sonst lehnt der Server den Eintrag ab)
+  for (const { source_id: sourceId } of changes) {
+    if (sourceId === null) continue;
+    const source = await tx.objectStore('sources').get(sourceId);
+    if (!source || source.deleted || source.user_id !== userId) {
+      throw new Error('Die Quelle wurde nicht gefunden.');
+    }
+  }
+
+  for (const { source_id: sourceId, quantity } of changes) {
+    const sameSource = all.filter((e) => (e.source_id ?? null) === sourceId);
     // Vorhandenen Eintrag nehmen; ein gelöschter (noch nicht hochgeladener) wird wiederbelebt
-    const entry = entries.find((e) => !e.deleted) ?? entries.find((e) => e.deleted);
-    const now = new Date().toISOString();
-    const oldQuantity = entry && !entry.deleted ? entry.quantity : 0;
-    const newQuantity = Math.min(MAX_QUANTITY, Math.max(0, oldQuantity + delta));
-
-    if (newQuantity === oldQuantity) {
-      // nichts zu tun (z. B. "−" bei 0 oder "+" bei der Höchstzahl)
-    } else if (entry && newQuantity === 0) {
+    const entry = sameSource.find((e) => !e.deleted) ?? sameSource.find((e) => e.deleted);
+    if (entry && quantity === 0) {
+      if (entry.deleted) continue;
       if (synced) {
         await store.put(markChanged({ ...entry, deleted: true }, now));
       } else {
         await store.delete(entry.id);
       }
     } else if (entry) {
-      const changed = { ...entry, quantity: newQuantity, deleted: false, updated_at: now };
+      const changed = { ...entry, quantity, deleted: false, updated_at: now };
+      // Wiederbelebt = "neu hinzugefügt" (wichtig für die Minus-Regel)
+      if (entry.deleted) changed.created_at = now;
       await store.put(synced ? markChanged(changed, now) : changed);
-    } else {
+    } else if (quantity > 0) {
       const created = {
         id: crypto.randomUUID(),
         user_id: userId,
         printing_id: printingId,
-        quantity: newQuantity,
+        quantity,
+        source_id: sourceId,
         condition: null,
         note: '',
         created_at: now,
@@ -215,16 +272,11 @@ export async function changeQuantity(printingId, delta) {
       };
       await store.add(synced ? markChanged(created, now) : created);
     }
-
-    await tx.done;
-    if (synced && newQuantity !== oldQuantity) requestSync();
-    return newQuantity;
-  } catch (error) {
-    // Die Transaktion bricht bei einem Fehler von selbst ab.
-    // tx.done "abholen", damit kein unbehandelter Fehler in der Konsole landet.
-    tx.done.catch(() => {});
-    throw error;
   }
+
+  const after = (await store.index('printing_id').getAll(printingId))
+    .filter((e) => e.user_id === userId && !e.deleted);
+  return { changed: changes.length > 0, total: after.reduce((sum, e) => sum + e.quantity, 0) };
 }
 
 // Ersetzt die komplette Sammlung des aktuellen Nutzers (beim Backup-Import),

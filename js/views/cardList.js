@@ -96,7 +96,11 @@ function updateOwnedBadge(badge, count) {
 //     isExpanded: ob die Drucke gezeigt werden,
 //     onToggle:   wird beim Antippen des Kopfes aufgerufen,
 //     source:     Name der Ansicht ('search', 'collection'), wird im Signal mitgeschickt,
-//     onChange:   optional, wird nach jeder erfolgreichen Änderung aufgerufen
+//     onChange:   optional, wird nach jeder erfolgreichen Änderung aufgerufen,
+//     changeFn:   optional, ersetzt das Speichern bei −/+: async (printing, delta) → neue Anzahl
+//                 für diese Zeile (z. B. Sammlung mit Herkunft-Filter),
+//     editable:   false = keine −/+ Buttons, nur die Anzahl (Standard true),
+//     renderExtra: optional, (printing) → Element unter der Zeile eines Drucks oder null
 //   }
 export function renderCardItem(entry, options) {
   const { card, sets, printings } = entry;
@@ -137,7 +141,9 @@ export function renderPrintingPanel(entry, options) {
 // Liste der Drucke einer Karte mit −/+ Buttons.
 // badge  = Besitz-Anzeige im Kartenkopf, wird nach jeder Änderung aktualisiert (oder null).
 // thumbs = Vorschaubild links in jeder Zeile zeigen
-function renderPrintings(entry, badge, { quantities, source, onChange, thumbs = true }) {
+function renderPrintings(entry, badge, {
+  quantities, source, onChange, changeFn, renderExtra, editable = true, thumbs = true,
+}) {
   const container = make('div', 'printing-panel');
   const list = make('ul', 'printing-list');
   // role="alert": Fehlermeldungen werden von Screenreadern sofort vorgelesen
@@ -171,7 +177,9 @@ function renderPrintings(entry, badge, { quantities, source, onChange, thumbs = 
     // (kein Neuaufbau der ganzen Liste → Scrollposition bleibt, schnelles Tippen klappt).
     const change = async (delta) => {
       try {
-        const newQuantity = await changeQuantity(printing.id, delta);
+        const newQuantity = changeFn
+          ? await changeFn(printing, delta)
+          : await changeQuantity(printing.id, delta);
         if (newQuantity === 0) {
           quantities.delete(printing.id);
         } else {
@@ -192,9 +200,15 @@ function renderPrintings(entry, badge, { quantities, source, onChange, thumbs = 
     plus.addEventListener('click', () => change(+1));
 
     const controls = make('div', 'qty-controls');
-    controls.append(minus, qty, plus);
+    if (editable) {
+      controls.append(minus, qty, plus);
+    } else {
+      controls.append(qty);
+    }
     if (thumbs) row.append(renderPrintingThumb(printing, label, entry.card.name));
     row.append(info, controls);
+    const extra = renderExtra?.(printing);
+    if (extra) row.append(extra);
     list.append(row);
   }
 

@@ -7,6 +7,8 @@
 // set_code ist optional (z. B. bei einem Tausch gibt es kein Set).
 // Ein Sammlungseintrag verweist über source_id auf seine Quelle (null = Herkunft unbekannt).
 
+import { MAX_QUANTITY } from './sync.js';
+
 // Grenzen für gespeicherte Daten (wie in der Online-Datenbank, supabase/003_sources.sql)
 export const MAX_SOURCE_KIND_LENGTH = 40;
 export const MAX_SOURCE_NAME_LENGTH = 60;
@@ -100,4 +102,87 @@ export function formatSourceDate(isoDate) {
   if (!isoDate) return '';
   const [year, month, day] = isoDate.split('-');
   return `${Number(day)}.${Number(month)}.${year}`;
+}
+
+// ===== Anzahl ändern: aus welcher Quelle? =====
+
+// Reihenfolge beim Wegnehmen ohne bestimmte Quelle (Minus-Regel, mit Philipp abgesprochen):
+// zuerst Exemplare ohne Herkunft, dann das zuletzt hinzugefügte (neuester Eintrag zuerst).
+export function removalOrder(entries) {
+  return [...entries].sort((a, b) =>
+    (a.source_id ? 1 : 0) - (b.source_id ? 1 : 0) || b.created_at.localeCompare(a.created_at));
+}
+
+// Plant eine Änderung der Anzahl eines Drucks.
+//   entries  = nicht gelöschte Sammlungseinträge EINES Drucks (eines Nutzers)
+//   delta    = z. B. +1 oder -3
+//   sourceId = undefined: automatisch (Plus → "Herkunft unbekannt", Minus → removalOrder)
+//              null oder ID: genau diese Herkunft
+// Liefert die neuen Anzahlen: [{ source_id, quantity }] (quantity 0 = Eintrag löschen).
+export function planQuantityChange(entries, delta, sourceId = undefined) {
+  const quantityOf = (id) => entries.find((e) => (e.source_id ?? null) === id)?.quantity ?? 0;
+
+  if (delta > 0 || sourceId !== undefined) {
+    const target = sourceId ?? null;
+    const current = quantityOf(target);
+    const quantity = Math.min(MAX_QUANTITY, Math.max(0, current + delta));
+    return quantity === current ? [] : [{ source_id: target, quantity }];
+  }
+
+  const changes = [];
+  let left = -delta;
+  for (const entry of removalOrder(entries)) {
+    if (left <= 0) break;
+    const take = Math.min(left, entry.quantity);
+    changes.push({ source_id: entry.source_id ?? null, quantity: entry.quantity - take });
+    left -= take;
+  }
+  return changes;
+}
+
+// ===== Filter "Herkunft" in der Sammlung =====
+// Ein Filter ist ein Text, damit er in eine Auswahlliste passt:
+//   ''                     alle
+//   'unknown'              Herkunft unbekannt
+//   'source:<ID>'          eine bestimmte Quelle
+//   'group:<Art>|<Set>'    alle Quellen dieser Art (und dieses Sets, leer = ohne Set)
+
+// Gruppen "Art + Set" aus den Quellen: [{ kind, set_code, count }], sortiert
+export function sourceGroups(sources) {
+  const groups = new Map();
+  for (const source of sources) {
+    const key = `${source.kind}|${source.set_code ?? ''}`;
+    const group = groups.get(key) ?? { kind: source.kind, set_code: source.set_code ?? null, count: 0 };
+    group.count += 1;
+    groups.set(key, group);
+  }
+  return [...groups.values()].sort((a, b) =>
+    a.kind.localeCompare(b.kind, 'de') || (a.set_code ?? '').localeCompare(b.set_code ?? ''));
+}
+
+export const groupFilterValue = (group) => `group:${group.kind}|${group.set_code ?? ''}`;
+
+// Nur die Sammlungseinträge, die zum Filter passen.
+export function filterBySource(collectionEntries, filter, sources) {
+  if (!filter) return collectionEntries;
+  if (filter === 'unknown') return collectionEntries.filter((e) => !e.source_id);
+  if (filter.startsWith('source:')) {
+    const id = filter.slice('source:'.length);
+    return collectionEntries.filter((e) => e.source_id === id);
+  }
+  if (filter.startsWith('group:')) {
+    const ids = new Set(sources
+      .filter((source) => groupFilterValue(source) === filter)
+      .map((source) => source.id));
+    return collectionEntries.filter((e) => ids.has(e.source_id));
+  }
+  return collectionEntries;
+}
+
+// Welche konkrete Herkunft gehört zum Filter? undefined = keine eindeutige (alle oder Gruppe),
+// null = Herkunft unbekannt, sonst die Quellen-ID. −/+ in der Liste ändern dann genau diese.
+export function filterSourceId(filter) {
+  if (filter === 'unknown') return null;
+  if (filter?.startsWith('source:')) return filter.slice('source:'.length);
+  return undefined;
 }
