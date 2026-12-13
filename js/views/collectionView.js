@@ -9,6 +9,7 @@ import {
 } from '../logic/stats.js';
 import { renderCardItem, make } from './cardList.js';
 import { showSetProgressView, hideSetProgressView, initSetProgressView } from './setProgressView.js';
+import { showSourcesView, hideSourcesView, initSourcesView } from './sourcesView.js';
 
 const PAGE_SIZE = 100;
 
@@ -126,25 +127,32 @@ function showEmptyState() {
 // ===== Start und Anzeigen =====
 
 // Wird von app.js aufgerufen, wenn die Ansicht sichtbar wird.
-//   param = 'sets' → Reiter "Sets" (Set-Fortschritt), sonst Reiter "Karten"
-//   sub   = Set-Code bei #sammlung/sets/<Set-Code>
+//   param = 'sets' → Reiter "Sets" (Set-Fortschritt), 'quellen' → Reiter "Quellen",
+//           sonst Reiter "Karten"
+//   sub   = Set-Code bei #sammlung/sets/<Set-Code>, Quellen-ID bei #sammlung/quellen/<ID>
 // Lädt nur neu, wenn sich seit dem letzten Mal etwas geändert hat.
 export function showCollectionView(param, sub) {
-  const showSets = param === 'sets';
+  const tab = param === 'sets' || param === 'quellen' ? param : 'karten';
+  const tabIds = { karten: 'collection-tab-cards', sets: 'collection-tab-sets', quellen: 'collection-tab-sources' };
 
   // Aktiven Reiter markieren (aria-current="page": auch für Screenreader)
-  const activeTab = el(showSets ? 'collection-tab-sets' : 'collection-tab-cards');
-  const otherTab = el(showSets ? 'collection-tab-cards' : 'collection-tab-sets');
-  activeTab.setAttribute('aria-current', 'page');
-  otherTab.removeAttribute('aria-current');
+  for (const [name, id] of Object.entries(tabIds)) {
+    if (name === tab) el(id).setAttribute('aria-current', 'page');
+    else el(id).removeAttribute('aria-current');
+  }
 
-  el('collection-cards-panel').hidden = showSets;
-  if (showSets) {
+  el('collection-cards-panel').hidden = tab !== 'karten';
+  if (tab !== 'sets') hideSetProgressView();
+  if (tab !== 'quellen') hideSourcesView();
+  if (tab === 'sets') {
     showSetProgressView(sub);
     return;
   }
+  if (tab === 'quellen') {
+    showSourcesView(sub);
+    return;
+  }
 
-  hideSetProgressView();
   if (cardDataDirty || collectionDirty) {
     refresh();
   }
@@ -152,6 +160,7 @@ export function showCollectionView(param, sub) {
 
 export function initCollectionView() {
   initSetProgressView();   // Reiter "Sets" gehört zu dieser Ansicht
+  initSourcesView();       // Reiter "Quellen" auch
   el('collection-query').addEventListener('input', () => {
     visibleLimit = PAGE_SIZE;
     render();

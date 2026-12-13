@@ -55,6 +55,7 @@ const APP_FILES = [
   './js/views/quickAddView.js',
   './js/views/collectionView.js',
   './js/views/setProgressView.js',
+  './js/views/sourcesView.js',
   './js/views/deckView.js',
   './js/views/deckEditor.js',
   './js/views/deckParts.js',

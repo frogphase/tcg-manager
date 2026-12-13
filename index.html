@@ -80,9 +80,10 @@
 
     <section id="view-sammlung" data-title="Meine Sammlung" hidden>
       <!-- Reiter als Links: Sie ändern die Adresse, so funktioniert die Zurück-Taste -->
-      <nav class="tabs tabs-2" aria-label="Sammlung anzeigen als">
+      <nav class="tabs" aria-label="Sammlung anzeigen als">
         <a href="#sammlung" class="tab" id="collection-tab-cards">Karten</a>
         <a href="#sammlung/sets" class="tab" id="collection-tab-sets">Sets</a>
+        <a href="#sammlung/quellen" class="tab" id="collection-tab-sources">Quellen</a>
       </nav>
 
       <!-- Reiter "Karten": alle Karten, die ich besitze -->
@@ -98,6 +99,47 @@
         <p id="collection-status" class="list-status" role="status"></p>
         <ul id="collection-results" class="card-list"></ul>
         <button type="button" id="collection-more" class="button button-secondary" hidden>Weitere anzeigen</button>
+      </div>
+
+      <!-- Reiter "Quellen" (#sammlung/quellen): woher meine Karten stammen -->
+      <div id="sources-overview" hidden>
+        <a href="#sammlung/quellen/neu" class="button">+ Neue Quelle</a>
+        <p id="sources-status" class="list-status" role="status"></p>
+        <ul id="source-list" class="deck-list"></ul>
+      </div>
+
+      <!-- Eine Quelle anlegen (#sammlung/quellen/neu) oder bearbeiten (#sammlung/quellen/<ID>) -->
+      <div id="source-detail" hidden>
+        <a href="#sammlung/quellen" class="back-link">← Quellen</a>
+        <p id="source-status" class="list-status" role="status"></p>
+        <form id="source-form" hidden>
+          <h2 id="source-form-title" class="source-form-title"></h2>
+          <!-- datalist = Vorschläge beim Tippen, man darf aber auch etwas Neues eingeben -->
+          <label class="field">Art (z. B. Booster-Display, Precon-Deck, Tausch, Einzelkauf)
+            <input type="text" id="source-kind" maxlength="40" required autocomplete="off"
+                   list="source-kind-options">
+          </label>
+          <datalist id="source-kind-options"></datalist>
+          <label class="field">Name (z. B. „Display vom 2.12.“)
+            <input type="text" id="source-name" maxlength="60" required autocomplete="off">
+          </label>
+          <label class="field">Set (optional)
+            <select id="source-set"></select>
+          </label>
+          <label class="field">Datum (optional)
+            <input type="date" id="source-date">
+          </label>
+          <label class="field">Notiz (optional)
+            <textarea id="source-note" maxlength="1000" rows="3"></textarea>
+          </label>
+          <button type="submit" id="source-save-button" class="button">Speichern</button>
+          <p id="source-save-message" class="message" role="status"></p>
+        </form>
+        <div id="source-delete-box" hidden>
+          <p id="source-copies" class="hint"></p>
+          <button type="button" id="source-delete-button" class="button button-danger">Quelle löschen</button>
+          <p id="source-delete-message" class="message" role="status"></p>
+        </div>
       </div>
 
       <!-- Reiter "Sets", Übersicht (#sammlung/sets): Fortschritt pro Set -->

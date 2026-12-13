@@ -63,3 +63,41 @@ export function cleanSourceFields(input) {
     note,
   };
 }
+
+// ===== Anzeigen und Zählen =====
+
+// Wie viele Exemplare stammen aus welcher Quelle? Map source_id → Anzahl.
+// Karten ohne Herkunft zählen unter dem Schlüssel null.
+export function copiesBySource(collectionEntries) {
+  const copies = new Map();
+  for (const entry of collectionEntries) {
+    const key = entry.source_id ?? null;
+    copies.set(key, (copies.get(key) ?? 0) + entry.quantity);
+  }
+  return copies;
+}
+
+// Alle schon benutzten Arten, alphabetisch und ohne Doppelte (Vorschläge beim Eingeben).
+// "tausch" und "Tausch" gelten als gleich; es bleibt die zuerst gefundene Schreibweise.
+export function kindSuggestions(sources) {
+  const byLower = new Map();
+  for (const source of sources) {
+    const lower = source.kind.toLocaleLowerCase('de');
+    if (!byLower.has(lower)) byLower.set(lower, source.kind);
+  }
+  return [...byLower.values()].sort((a, b) => a.localeCompare(b, 'de'));
+}
+
+// Quellen sortieren: neueste zuerst (nach Datum, ohne Datum nach Anlegezeit), dann nach Name.
+export function sortSources(sources) {
+  const time = (source) => source.acquired_on ?? source.created_at.slice(0, 10);
+  return [...sources].sort((a, b) =>
+    time(b).localeCompare(time(a)) || a.name.localeCompare(b.name, 'de'));
+}
+
+// Datum "2026-12-02" → "2.12.2026" (ohne Zeitzonen-Umweg über Date)
+export function formatSourceDate(isoDate) {
+  if (!isoDate) return '';
+  const [year, month, day] = isoDate.split('-');
+  return `${Number(day)}.${Number(month)}.${year}`;
+}

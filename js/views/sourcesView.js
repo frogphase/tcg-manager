@@ -1,0 +1,245 @@
+// sourcesView.js – Reiter "Quellen" in der Sammlung: woher meine Karten stammen.
+//   #sammlung/quellen        Liste aller Quellen mit Kartenzahl
+//   #sammlung/quellen/neu    neue Quelle anlegen
+//   #sammlung/quellen/<ID>   Quelle bearbeiten oder löschen
+// Daten kommen nur über storage.js, Zählen/Sortieren nur über logic/.
+
+import {
+  getSources, createSource, updateSource, deleteSource, getCollection, getAllCards, getAllPrintings,
+} from '../storage.js';
+import { buildSearchEntries, getFilterOptions } from '../logic/filter.js';
+import {
+  copiesBySource, kindSuggestions, sortSources, formatSourceDate,
+} from '../logic/sources.js';
+import { make } from './cardList.js';
+import { fillSelect, showMessage, lockButton } from './ui.js';
+
+const NEW_ID = 'neu';   // Adresse #sammlung/quellen/neu = neue Quelle
+
+let setNames = null;     // Map set_code → Set-Name, aus den Kartendaten (null = noch nicht geladen)
+let currentId = null;    // ID der Quelle, die gerade bearbeitet wird (null = neue Quelle)
+let loadToken = 0;       // verhindert, dass ein langsames altes Laden ein neueres überschreibt
+
+const el = (id) => document.getElementById(id);
+const formatNumber = (n) => n.toLocaleString('de-DE');
+const copiesText = (n) => `${formatNumber(n)} ${n === 1 ? 'Karte' : 'Karten'}`;
+
+function setStatus(element, text, type = '') {
+  element.classList.toggle('error', type === 'error');
+  element.textContent = text;
+}
+
+// Set-Namen aus den Kartendaten (einmal laden, nach neuem Import wieder)
+async function loadSetNames() {
+  if (!setNames) {
+    const [cards, printings] = await Promise.all([getAllCards(), getAllPrintings()]);
+    const { sets } = getFilterOptions(buildSearchEntries(cards, printings));
+    setNames = new Map(sets.map((set) => [set.code, set.name]));
+  }
+  return setNames;
+}
+
+// "Booster-Display · Arthurian Legends · 2.12.2026"
+function sourceDetails(source, names) {
+  const parts = [source.kind];
+  if (source.set_code) parts.push(names.get(source.set_code) ?? source.set_code);
+  if (source.acquired_on) parts.push(formatSourceDate(source.acquired_on));
+  return parts.join(' · ');
+}
+
+// ===== Liste =====
+
+async function showList() {
+  const token = ++loadToken;
+  el('sources-overview').hidden = false;
+  el('source-detail').hidden = true;
+  const status = el('sources-status');
+  setStatus(status, 'Quellen werden geladen …');
+
+  try {
+    const [sources, collection, names] = await Promise.all([getSources(), getCollection(), loadSetNames()]);
+    if (token !== loadToken) return;
+    const copies = copiesBySource(collection);
+
+    setStatus(status, sources.length === 0
+      ? 'Noch keine Quellen. Lege eine an, z. B. für ein Booster-Display oder einen Tausch.'
+      : '');
+
+    const items = sortSources(sources).map((source) => {
+      const link = make('a', 'deck-link');
+      link.href = `#sammlung/quellen/${encodeURIComponent(source.id)}`;
+      const row = make('span', 'deck-name-row');
+      row.append(make('span', 'deck-name', source.name),
+        make('span', 'deck-badge', copiesText(copies.get(source.id) ?? 0)));
+      link.append(row, make('span', 'deck-counts', sourceDetails(source, names)));
+      const item = make('li');
+      item.append(link);
+      return item;
+    });
+
+    // Karten ohne Herkunft als eigene Zeile (nicht antippbar), damit man sieht, was noch fehlt
+    const unknown = copies.get(null) ?? 0;
+    if (unknown > 0) {
+      const item = make('li', 'deck-link');
+      const row = make('span', 'deck-name-row');
+      row.append(make('span', 'deck-name', 'Herkunft unbekannt'), make('span', 'deck-badge', copiesText(unknown)));
+      item.append(row);
+      items.push(item);
+    }
+    el('source-list').replaceChildren(...items);
+  } catch (error) {
+    if (token !== loadToken) return;
+    console.error('Quellen konnten nicht geladen werden:', error);
+    setStatus(status, `Quellen konnten nicht geladen werden: ${error.message}`, 'error');
+  }
+}
+
+// ===== Anlegen und Bearbeiten =====
+
+async function showForm(id) {
+  const token = ++loadToken;
+  el('sources-overview').hidden = true;
+  el('source-detail').hidden = false;
+  el('source-form').hidden = true;
+  el('source-delete-box').hidden = true;
+  showMessage(el('source-save-message'), '');
+  showMessage(el('source-delete-message'), '');
+  const status = el('source-status');
+  setStatus(status, 'Wird geladen …');
+
+  try {
+    const [sources, collection, names] = await Promise.all([getSources(), getCollection(), loadSetNames()]);
+    if (token !== loadToken) return;
+
+    const isNew = id === NEW_ID;
+    const source = isNew ? null : sources.find((s) => s.id === id);
+    if (!isNew && !source) {
+      setStatus(status, 'Diese Quelle gibt es nicht (mehr).', 'error');
+      return;
+    }
+    currentId = source?.id ?? null;
+    setStatus(status, '');
+
+    // Vorschläge für die Art und Auswahl der Sets
+    el('source-kind-options').replaceChildren(...kindSuggestions(sources).map((kind) => {
+      const option = document.createElement('option');
+      option.value = kind;
+      return option;
+    }));
+    fillSelect(el('source-set'), 'Kein Set',
+      [...names].map(([code, name]) => ({ value: code, label: name })));
+
+    el('source-form-title').textContent = isNew ? 'Neue Quelle' : 'Quelle bearbeiten';
+    el('source-kind').value = source?.kind ?? '';
+    el('source-name').value = source?.name ?? '';
+    // Ein Set, das es in den Kartendaten nicht (mehr) gibt, trotzdem anzeigen statt still zu ändern
+    if (source?.set_code && !names.has(source.set_code)) {
+      const option = document.createElement('option');
+      option.value = source.set_code;
+      option.textContent = source.set_code;
+      el('source-set').append(option);
+    }
+    el('source-set').value = source?.set_code ?? '';
+    el('source-date').value = source?.acquired_on ?? '';
+    el('source-note').value = source?.note ?? '';
+    el('source-form').hidden = false;
+
+    if (!isNew) {
+      const copies = copiesBySource(collection).get(source.id) ?? 0;
+      el('source-copies').textContent = copies === 0
+        ? 'Aus dieser Quelle sind keine Karten in deiner Sammlung.'
+        : `Aus dieser Quelle stammen ${copiesText(copies)}. Beim Löschen bleiben sie in deiner Sammlung und bekommen „Herkunft unbekannt“.`;
+      el('source-delete-box').hidden = false;
+    } else {
+      el('source-kind').focus();
+    }
+  } catch (error) {
+    if (token !== loadToken) return;
+    console.error('Quelle konnte nicht geladen werden:', error);
+    setStatus(status, `Fehler beim Laden: ${error.message}`, 'error');
+  }
+}
+
+async function handleSave(event) {
+  event.preventDefault();   // Formular nicht "abschicken", sondern selbst speichern
+  const messageEl = el('source-save-message');
+  const unlock = lockButton(el('source-save-button'), 'Speichern …');
+  showMessage(messageEl, '');
+
+  const fields = {
+    kind: el('source-kind').value,
+    name: el('source-name').value,
+    set_code: el('source-set').value,
+    acquired_on: el('source-date').value,
+    note: el('source-note').value,
+  };
+  try {
+    if (currentId) {
+      await updateSource(currentId, fields);
+    } else {
+      await createSource(fields);
+    }
+    window.dispatchEvent(new CustomEvent('sources-changed', { detail: { source: 'sources' } }));
+    location.hash = 'sammlung/quellen';   // zurück zur Liste
+  } catch (error) {
+    console.error('Quelle konnte nicht gespeichert werden:', error);
+    showMessage(messageEl, error.message, 'error');
+  } finally {
+    unlock();
+  }
+}
+
+async function handleDelete() {
+  if (!currentId) return;
+  const name = el('source-name').value.trim();
+  if (!window.confirm(`Quelle „${name}“ wirklich löschen?\n\nDie Karten bleiben in deiner Sammlung, ` +
+    'nur ihre Herkunft geht verloren.')) {
+    return;
+  }
+  const messageEl = el('source-delete-message');
+  const unlock = lockButton(el('source-delete-button'), 'Löschen …');
+  try {
+    await deleteSource(currentId);
+    window.dispatchEvent(new CustomEvent('sources-changed', { detail: { source: 'sources' } }));
+    window.dispatchEvent(new CustomEvent('collection-changed', { detail: { source: 'sources' } }));
+    location.hash = 'sammlung/quellen';
+  } catch (error) {
+    console.error('Quelle konnte nicht gelöscht werden:', error);
+    showMessage(messageEl, error.message, 'error');
+  } finally {
+    unlock();
+  }
+}
+
+// ===== Start und Anzeigen =====
+
+// Von collectionView.js aufgerufen. id = null → Liste, 'neu' → neue Quelle, sonst bearbeiten.
+export function showSourcesView(id) {
+  if (id) {
+    showForm(id);
+  } else {
+    showList();
+  }
+}
+
+export function hideSourcesView() {
+  loadToken++;   // laufendes Laden ignorieren
+  el('sources-overview').hidden = true;
+  el('source-detail').hidden = true;
+}
+
+export function initSourcesView() {
+  el('source-form').addEventListener('submit', handleSave);
+  el('source-delete-button').addEventListener('click', handleDelete);
+  window.addEventListener('carddata-changed', () => {
+    setNames = null;
+  });
+  // Abgleich hat Quellen geändert, während die Liste sichtbar ist → neu laden
+  const refreshListIfVisible = (event) => {
+    if (event.detail?.source !== 'sources' && !el('sources-overview').hidden && !el('view-sammlung').hidden) {
+      showList();
+    }
+  };
+  window.addEventListener('sources-changed', refreshListIfVisible);
+  window.addEventListener('collection-changed', refreshListIfVisible);
+}
