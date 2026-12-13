@@ -9,14 +9,15 @@
 
 import {
   getDiaryEntries, getDiaryEntry, createDiaryEntry, updateDiaryEntry, deleteDiaryEntry,
-  getDecks, getSources, createSource, getCollection, getAllCards, getAllPrintings,
+  getDecks, getSources, createSourceForEntry, deleteSource, getCollection, getAllCards, getAllPrintings,
 } from '../storage.js';
 import {
   recordText, deckDiff, todayIso, formatLongDate, MATCH_RESULTS, MATCH_RESULT_LABELS, MATCH_RESULT_SHORT,
   MAX_DIARY_MATCHES, MAX_OPPONENT_LENGTH, DIARY_KINDS, DIARY_KIND_LABELS, KINDS_WITH_PRICE,
 } from '../logic/diary.js';
 import { sortDecks } from '../logic/decks.js';
-import { copiesBySource, kindSuggestions, sortSources, formatSourceDate } from '../logic/sources.js';
+import { copiesBySource, kindSuggestions } from '../logic/sources.js';
+import { compareText } from '../logic/sort.js';
 import { buildSearchEntries, getFilterOptions } from '../logic/filter.js';
 import { make } from './cardList.js';
 import { fillSelect, showMessage, lockButton } from './ui.js';
@@ -29,7 +30,7 @@ import {
 let cardData = null;
 let currentId = null;      // angezeigter Eintrag (null = Liste)
 let currentMode = 'read';  // 'read' (Leseansicht) oder 'edit' (Formular)
-let current = null;        // { entry, decks, sources, copies } des angezeigten Eintrags
+let current = null;        // { entry, decks, sources, collection, copies } des angezeigten Eintrags
 let formMatches = [];      // Matches im Formular (noch nicht gespeichert)
 const EDIT_PART = 'bearbeiten';   // #tagebuch/<id>/bearbeiten = Formular
 let loadToken = 0;         // gegen veraltete Antworten (wie in den anderen Ansichten)
@@ -43,6 +44,7 @@ async function loadCardData() {
     const { sets } = getFilterOptions(buildSearchEntries(cards, printings));
     cardData = {
       cardsById: new Map(cards.map((card) => [card.id, card])),
+      printingsById: new Map(printings.map((printing) => [printing.id, printing])),
       setNames: new Map(sets.map((set) => [set.code, set.name])),
     };
   }
@@ -173,7 +175,7 @@ async function showEntry(id, mode) {
       setStatus(el('diary-entry-status'), 'Diesen Eintrag gibt es nicht (mehr).', 'error');
       return;
     }
-    current = { entry, decks, sources, copies: copiesBySource(collection) };
+    current = { entry, decks, sources, collection, copies: copiesBySource(collection) };
     setStatus(el('diary-entry-status'), '');
     if (mode === 'edit') {
       fillForm();
@@ -248,27 +250,69 @@ function renderRead() {
     cardsById,
     deckExtra,
     source: sourceReadParts(),
+    sourceTitle: 'Karten aus diesem Eintrag',
     emptyText: 'Noch keine Details. Tippe auf „Bearbeiten“, um Ort, Deck, Matches und mehr zu ergänzen.',
   }), make('p', 'message success diary-read-message', ''));
 }
 
-// Kasten "Kauf / Herkunft" der Leseansicht, oder null ohne verknüpfte Quelle
-function sourceReadParts() {
-  const { entry, sources, copies } = current;
-  const source = sources.find((s) => s.id === entry.source_id);
-  if (!source) return null;
-  const count = copies.get(source.id) ?? 0;
+// Link "Karten erfassen": öffnet die Schnellerfassung mit dieser Herkunft vorausgewählt
+// (Signal "sources-changed" mit selectId, wie nach "+ Neue Quelle" in der Schnellerfassung)
+function erfassenLink(source) {
+  const link = make('a', '', 'Karten erfassen');
+  link.href = '#suche/erfassen';
+  link.addEventListener('click', () => {
+    window.dispatchEvent(new CustomEvent('sources-changed', { detail: { source: 'diary', selectId: source.id } }));
+  });
+  return link;
+}
+
+// Die verknüpfte Quelle des Eintrags oder null
+const linkedSource = () => current.sources.find((s) => s.id === current.entry.source_id) ?? null;
+
+// "Booster-Display · Arthurian Legends · 36 Karten erfasst"
+function sourceInfoText(source) {
+  const count = current.copies.get(source.id) ?? 0;
   const parts = [source.kind];
   if (source.set_code) parts.push(cardData.setNames.get(source.set_code) ?? source.set_code);
-  if (source.acquired_on) parts.push(formatSourceDate(source.acquired_on));
   parts.push(count === 0 ? 'noch keine Karten erfasst' : `${formatNumber(count)} ${count === 1 ? 'Karte' : 'Karten'} erfasst`);
-  const link = make('a', '', 'Quelle öffnen');
-  link.href = `#sammlung/quellen/${encodeURIComponent(source.id)}`;
-  const erfassen = make('a', '', 'Karten erfassen');
-  erfassen.href = '#suche/erfassen';
+  return parts.join(' · ');
+}
+
+// Karten aus dieser Quelle, nach Namen sortiert: "3× Fireball (Foil)"
+function sourceCardLines(sourceId) {
+  const { cardsById, printingsById } = cardData;
+  return current.collection
+    .filter((entry) => entry.source_id === sourceId)
+    .map((entry) => {
+      const printing = printingsById.get(entry.printing_id);
+      const name = cardsById.get(printing?.card_id)?.name ?? `Unbekannter Druck (${entry.printing_id})`;
+      const extra = [printing?.set_name, printing?.finish && printing.finish !== 'Standard' ? printing.finish : null]
+        .filter(Boolean).join(', ');
+      return { name, text: `${entry.quantity}× ${name}${extra ? ` (${extra})` : ''}` };
+    })
+    .sort((a, b) => compareText(a.name, b.name));
+}
+
+// Kasten "Karten aus diesem Eintrag" der Leseansicht, oder null ohne Herkunft
+function sourceReadParts() {
+  const source = linkedSource();
+  if (!source) return null;
+  const erfassen = erfassenLink(source);
+  const page = make('a', '', 'Karten ohne Herkunft zuordnen');
+  page.href = `#sammlung/quellen/${encodeURIComponent(source.id)}`;
   const links = make('p', 'hint');
-  links.append(link, ' · ', erfassen);
-  return [make('p', 'diary-read-deck-name', source.name), make('p', 'hint', parts.join(' · ')), links];
+  links.append(erfassen, ' · ', page);
+  const parts = [make('p', '', sourceInfoText(source)), links];
+
+  const lines = sourceCardLines(source.id);
+  if (lines.length > 0) {
+    const details = make('details', 'diary-snapshot-details');
+    const list = make('ul', 'diary-snapshot-list');
+    list.append(...lines.map((line) => make('li', '', line.text)));
+    details.append(make('summary', '', `Karten ansehen (${formatNumber(lines.length)} verschiedene)`), list);
+    parts.push(details);
+  }
+  return parts;
 }
 
 // Die gespeicherten Felder eines Eintrags (für Speichern ohne Formular)
@@ -305,8 +349,6 @@ function fillForm() {
   el('diary-note').value = entry.note;
   formMatches = entry.matches.map((m) => ({ ...m }));
   // Felder für eine neue Quelle: Name aus dem Titel dieses Eintrags vorschlagen
-  el('diary-source-kind').value = '';
-  el('diary-source-name').value = [...entry.title].slice(0, 60).join('');
 
   fillDeckSelect();
   fillSourceSelect();
@@ -331,12 +373,11 @@ function setBlockValue(blockId, text) {
 function updateSummaries() {
   const cutText = (text, max) => ([...text].length > max ? `${[...text].slice(0, max).join('')} …` : text);
   const deckSelect = el('diary-deck');
-  const sourceSelect = el('diary-source');
   setBlockValue('diary-block-place', el('diary-place').value.trim());
   setBlockValue('diary-block-deck', deckSelect.value ? deckSelect.selectedOptions[0]?.textContent : '');
   setBlockValue('diary-block-matches', recordText(formMatches));
   setBlockValue('diary-block-placement', el('diary-placement').value.trim());
-  setBlockValue('diary-block-source', sourceSelect.value ? sourceSelect.selectedOptions[0]?.textContent : '');
+  setBlockValue('diary-block-source', linkedSource() ? (el('diary-source-kind').value.trim() || 'Herkunft') : '');
   setBlockValue('diary-block-note', cutText(el('diary-note').value.trim(), 25));
 }
 
@@ -426,75 +467,95 @@ function renderMatches() {
   updateSummaries();
 }
 
-// --- Kauf / Herkunft ---
+// --- Karten aus diesem Eintrag (Herkunft) ---
 
+// Vorschläge für die Art und Auswahl der Sets; Werte der verknüpften Quelle eintragen
 function fillSourceSelect() {
   const { sources } = current;
-  const { setNames } = cardData;
-  fillSelect(el('diary-source'), 'Keine', sortSources(sources).map((s) => ({
-    value: s.id,
-    label: s.name,
-  })));
-  el('diary-source').value = current.entry.source_id ?? '';
-
-  // Vorschläge für die Art (schon benutzte Arten) und Sets für eine neue Quelle
   const kinds = kindSuggestions(sources);
-  if (!kinds.some((k) => k.toLocaleLowerCase('de') === 'booster-display')) kinds.push('Booster-Display');
+  for (const suggestion of ['Booster-Display', 'Preis-Booster']) {
+    if (!kinds.some((k) => k.toLocaleLowerCase('de') === suggestion.toLocaleLowerCase('de'))) kinds.push(suggestion);
+  }
   el('diary-source-kind-options').replaceChildren(...kinds.map((kind) => {
     const option = document.createElement('option');
     option.value = kind;
     return option;
   }));
-  fillSelect(el('diary-source-set'), 'Kein Set', [...setNames].map(([code, name]) => ({ value: code, label: name })));
+  const source = linkedSource();
+  const options = [...cardData.setNames].map(([code, name]) => ({ value: code, label: name }));
+  // Ein Set, das es in den Kartendaten nicht (mehr) gibt, trotzdem anzeigen statt still zu ändern
+  if (source?.set_code && !cardData.setNames.has(source.set_code)) {
+    options.push({ value: source.set_code, label: source.set_code });
+  }
+  fillSelect(el('diary-source-set'), 'Kein Set', options);
+  el('diary-source-kind').value = source?.kind ?? '';
+  el('diary-source-set').value = source?.set_code ?? '';
 }
 
-// Infos zur gewählten Quelle; das Formular für eine neue Quelle nur ohne Quelle
+// Zustand des Bausteins: ohne Herkunft "Als Herkunft anlegen", mit Herkunft Infos und "entfernen"
 function renderSourceBlock() {
-  const { sources, copies } = current;
+  const source = linkedSource();
+  el('diary-source-intro').hidden = Boolean(source);
+  el('diary-source-create').hidden = Boolean(source);
+  el('diary-source-remove').hidden = !source;
   const info = el('diary-source-info');
-  const sourceId = el('diary-source').value;
-  const source = sources.find((s) => s.id === sourceId);
-  el('diary-source-new').hidden = Boolean(source);
-
   if (!source) {
     info.replaceChildren();
     return;
   }
-  const count = copies.get(source.id) ?? 0;
-  const parts = [source.kind];
-  if (source.set_code) parts.push(cardData.setNames.get(source.set_code) ?? source.set_code);
-  if (source.acquired_on) parts.push(formatSourceDate(source.acquired_on));
-  parts.push(count === 0 ? 'noch keine Karten erfasst' : `${formatNumber(count)} ${count === 1 ? 'Karte' : 'Karten'} erfasst`);
-  const link = make('a', '', 'Quelle öffnen');
-  link.href = `#sammlung/quellen/${encodeURIComponent(source.id)}`;
-  const erfassen = make('a', '', 'Karten erfassen');
-  erfassen.href = '#suche/erfassen';
-  info.replaceChildren(`${parts.join(' · ')}. `, link, ' · ', erfassen);
+  const erfassen = erfassenLink(source);
+  info.replaceChildren(`${sourceInfoText(source)}. Beim Erfassen wählst du „${source.name}“ als Herkunft. `, erfassen);
 }
 
-// Neue Quelle anlegen (Datum aus dem Eintrag), auswählen und den Eintrag gleich speichern
+// Eintrag als Herkunft anlegen: Quelle mit Art und Set, Name und Datum aus dem Eintrag.
+// Vorher das Formular speichern, damit Titel und Datum stimmen.
 async function handleCreateSource() {
   const messageEl = el('diary-source-message');
   const unlock = lockButton(el('diary-source-create'), 'Lege an …');
   showMessage(messageEl, '');
   try {
-    const source = await createSource({
-      kind: el('diary-source-kind').value,
-      name: el('diary-source-name').value,
-      set_code: el('diary-source-set').value,
-      acquired_on: el('diary-date').value,
-      note: '',
-    });
-    current.sources = [...current.sources, source];
+    if (!(await saveEntry({ stay: true, quiet: true }))) return;
+    const saved = await updateAndLink();
+    current = { ...current, entry: saved, sources: await getSources() };
     fillSourceSelect();
-    el('diary-source').value = source.id;
     renderSourceBlock();
-    await saveEntry({ stay: true });
+    updateSummaries();
+    showMessage(messageEl, 'Als Herkunft angelegt.', 'success');
   } catch (error) {
-    console.error('Quelle konnte nicht angelegt werden:', error);
+    console.error('Herkunft konnte nicht angelegt werden:', error);
     showMessage(messageEl, error.message, 'error');
   } finally {
     unlock();
+  }
+}
+
+const updateAndLink = () => createSourceForEntry(current.entry.id, {
+  kind: el('diary-source-kind').value,
+  set_code: el('diary-source-set').value,
+});
+
+// Herkunft entfernen: Die Quelle wird gelöscht, der Eintrag bleibt. Die Karten daraus
+// bleiben in der Sammlung und bekommen "Herkunft unbekannt".
+async function handleRemoveSource() {
+  const source = linkedSource();
+  if (!source) return;
+  const count = current.copies.get(source.id) ?? 0;
+  const cardsText = count === 0 ? '' : `\n\n${formatNumber(count)} ${count === 1 ? 'Karte hat' : 'Karten haben'} danach „Herkunft unbekannt“. Sie bleiben in deiner Sammlung.`;
+  if (!window.confirm(`Diesen Eintrag nicht mehr als Herkunft verwenden?${cardsText}`)) return;
+  const messageEl = el('diary-source-message');
+  try {
+    await deleteSource(source.id);
+    window.dispatchEvent(new CustomEvent('sources-changed', { detail: { source: 'diary' } }));
+    window.dispatchEvent(new CustomEvent('collection-changed', { detail: { source: 'diary' } }));
+    const [entry, sources, collection] = await Promise.all([getDiaryEntry(current.entry.id), getSources(), getCollection()]);
+    current = { ...current, entry, sources, collection, copies: copiesBySource(collection) };
+    fillSourceSelect();
+    renderSourceBlock();
+    updateSummaries();
+    showMessage(messageEl, 'Herkunft entfernt.', 'success');
+  } catch (error) {
+    console.error('Herkunft konnte nicht entfernt werden:', error);
+    showMessage(messageEl, error.message, 'error');
   }
 }
 
@@ -511,32 +572,37 @@ function formFields() {
     note: el('diary-note').value,
     matches: formMatches,
     deck_id: el('diary-deck').value || null,
-    source_id: el('diary-source').value || null,
+    // Art und Set der verknüpften Quelle (ohne Herkunft ignoriert)
+    source_kind: el('diary-source-kind').value,
+    source_set_code: el('diary-source-set').value,
   };
 }
 
-// Speichert das Formular. stay = true: im Formular bleiben (z. B. nach "Quelle anlegen"),
-// sonst geht es zurück zur Leseansicht.
-async function saveEntry({ stay = false } = {}) {
+// Speichert das Formular. stay = true: im Formular bleiben (z. B. vor "Als Herkunft anlegen"),
+// sonst geht es zurück zur Leseansicht. quiet = keine Erfolgsmeldung. Liefert true bei Erfolg.
+async function saveEntry({ stay = false, quiet = false } = {}) {
   if (!current) return;
   const messageEl = el('diary-save-message');
   const unlock = lockButton(el('diary-save-button'), 'Speichere …');
   showMessage(messageEl, '');
   try {
     const saved = await updateDiaryEntry(current.entry.id, formFields());
-    current = { ...current, entry: saved, decks: await getDecks() };
+    const [decks, sources] = await Promise.all([getDecks(), getSources()]);
+    current = { ...current, entry: saved, decks, sources };
     if (stay) {
       fillDeckSelect();
       renderDeckBlock();
       renderSourceBlock();
       updateSummaries();
-      showMessage(messageEl, 'Gespeichert.', 'success');
+      if (!quiet) showMessage(messageEl, 'Gespeichert.', 'success');
     } else {
       location.hash = `#tagebuch/${encodeURIComponent(saved.id)}`;
     }
+    return true;
   } catch (error) {
     console.error('Eintrag konnte nicht gespeichert werden:', error);
     showMessage(messageEl, `Speichern fehlgeschlagen: ${error.message}`, 'error');
+    return false;
   } finally {
     unlock();
   }
@@ -544,7 +610,13 @@ async function saveEntry({ stay = false } = {}) {
 
 async function handleDelete() {
   if (!current) return;
-  if (!window.confirm(`Eintrag „${current.entry.title}“ wirklich löschen?\n\nDas lässt sich nicht rückgängig machen.`)) {
+  const source = linkedSource();
+  const count = source ? (current.copies.get(source.id) ?? 0) : 0;
+  const sourceText = !source ? ''
+    : count === 0 ? '\n\nDer Eintrag ist auch eine Herkunft; sie wird mit gelöscht.'
+      : `\n\nDer Eintrag ist die Herkunft von ${formatNumber(count)} ${count === 1 ? 'Karte' : 'Karten'}. ` +
+        'Sie bleiben in deiner Sammlung, ihre Herkunft ist danach „unbekannt“.';
+  if (!window.confirm(`Eintrag „${current.entry.title}“ wirklich löschen?${sourceText}\n\nDas lässt sich nicht rückgängig machen.`)) {
     return;
   }
   try {
@@ -583,11 +655,9 @@ export function initDiaryView() {
     renderDeckBlock();
     updateSummaries();
   });
-  el('diary-source').addEventListener('change', () => {
-    renderSourceBlock();
-    updateSummaries();
-  });
   el('diary-source-create').addEventListener('click', handleCreateSource);
+  el('diary-source-remove').addEventListener('click', handleRemoveSource);
+  el('diary-source-kind').addEventListener('input', updateSummaries);
   ['diary-place', 'diary-placement', 'diary-note'].forEach((id) => el(id).addEventListener('input', updateSummaries));
   document.querySelectorAll('[data-add-result]').forEach((button) => {
     button.addEventListener('click', () => {

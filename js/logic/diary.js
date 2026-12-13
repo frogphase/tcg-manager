@@ -272,3 +272,58 @@ export function deckDiff(before, after) {
   }
   return [...counts.values()].filter((d) => d.delta !== 0);
 }
+
+// ===== Tagebuch und Herkunft (Quellen) =====
+// Jede Quelle (woher Karten stammen, logic/sources.js) gehört zu genau einem Tagebuch-Eintrag
+// (entry.source_id = source.id). Was man erzählt (Titel, Datum, Notiz), pflegt man im Tagebuch;
+// die Quelle übernimmt es automatisch (sourceMirror). Nur Art und Set gehören der Quelle selbst.
+// So steht ein Kauf nicht doppelt drin, und die Sammlung zeigt trotzdem weiter auf die Quelle.
+
+const MAX_SOURCE_NAME = 60;    // wie MAX_SOURCE_NAME_LENGTH in logic/sources.js
+const MAX_SOURCE_NOTE = 1000;  // wie MAX_SOURCE_NOTE_LENGTH in logic/sources.js
+
+// Typ eines Eintrags aus der Art einer Quelle raten: "Tausch mit Max" → trade, sonst Kauf.
+export function kindFromSourceKind(sourceKind) {
+  const text = String(sourceKind ?? '').toLocaleLowerCase('de');
+  if (/tausch|trade/.test(text)) return 'trade';
+  if (/gewinn|gewonnen|preis|turnier|event|liga/.test(text)) return 'event';
+  if (/geschenk|geschenkt/.test(text)) return 'other';
+  return 'purchase';
+}
+
+// Was die Quelle vom Tagebuch-Eintrag übernimmt: { name, acquired_on, note }
+export function sourceMirror(entry) {
+  return {
+    name: cut(cleanText(entry.title), MAX_SOURCE_NAME) || 'Herkunft',
+    acquired_on: entry.entry_date,
+    note: cut(cleanText(entry.note), MAX_SOURCE_NOTE),
+  };
+}
+
+// Einmalige Übernahme: Für jede Quelle ohne Tagebuch-Eintrag einen Eintrag anlegen.
+// Die ID des neuen Eintrags ist die ID der Quelle. So legen zwei Geräte, die das gleichzeitig
+// tun, denselben Eintrag an statt zwei (beim Hochladen wird er einfach überschrieben).
+//   sources = Quellen EINES Nutzers, entries = seine Tagebuch-Einträge (auch gelöschte)
+// Liefert die neuen Einträge (ohne user_id und Abgleich-Felder).
+export function planSourceEntries(sources, entries, now) {
+  const linked = new Set(entries.filter((e) => !e.deleted && e.source_id).map((e) => e.source_id));
+  const ids = new Set(entries.map((e) => e.id));
+  return sources
+    .filter((source) => !source.deleted && !linked.has(source.id) && !ids.has(source.id))
+    .map((source) => ({
+      id: source.id,
+      entry_date: source.acquired_on ?? source.created_at.slice(0, 10),
+      title: source.name,
+      kind: kindFromSourceKind(source.kind),
+      price: null,
+      place: '',
+      deck_id: null,
+      deck_snapshot: null,
+      matches: [],
+      source_id: source.id,
+      placement: '',
+      note: cut(cleanText(source.note), MAX_DIARY_NOTE_LENGTH),
+      created_at: source.created_at ?? now,
+      updated_at: now,
+    }));
+}

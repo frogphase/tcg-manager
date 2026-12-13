@@ -6,7 +6,7 @@
 
 import {
   getSources, createSource, updateSource, deleteSource, getCollection, getAllCards, getAllPrintings,
-  assignUnknownToSource,
+  assignUnknownToSource, getDiaryEntries,
 } from '../storage.js';
 import { buildSearchEntries, getFilterOptions } from '../logic/filter.js';
 import {
@@ -118,7 +118,8 @@ async function showForm(id) {
   setStatus(status, 'Wird geladen …');
 
   try {
-    const [sources, collection, names] = await Promise.all([getSources(), getCollection(), loadSetNames()]);
+    const [sources, collection, names, diary] = await Promise.all(
+      [getSources(), getCollection(), loadSetNames(), getDiaryEntries()]);
     if (token !== loadToken) return;
 
     const isNew = id === NEW_ID;
@@ -154,11 +155,25 @@ async function showForm(id) {
     el('source-note').value = source?.note ?? '';
     el('source-form').hidden = false;
 
+    // Jede Quelle gehört zu einem Tagebuch-Eintrag. Name, Datum und Notiz pflegt man dort;
+    // hier bleiben nur Art und Set (die ausgeblendeten Felder behalten ihre Werte).
+    const entry = isNew ? null : diary.find((e) => e.source_id === source.id);
+    document.querySelectorAll('.source-diary-field').forEach((field) => { field.hidden = Boolean(entry); });
+    el('source-new-hint').hidden = !isNew;
+    const diaryLink = el('source-diary-link');
+    diaryLink.hidden = !entry;
+    if (entry) {
+      const link = document.createElement('a');
+      link.href = `#tagebuch/${encodeURIComponent(entry.id)}`;
+      link.textContent = `„${entry.title}“`;   // textContent: Titel nie als HTML
+      diaryLink.replaceChildren('Name, Datum und Notiz pflegst du im Tagebuch-Eintrag ', link, '.');
+    }
+
     if (!isNew) {
       const copies = copiesBySource(collection).get(source.id) ?? 0;
       el('source-copies').textContent = copies === 0
         ? 'Aus dieser Quelle sind keine Karten in deiner Sammlung.'
-        : `Aus dieser Quelle stammen ${copiesText(copies)}. Beim Löschen bleiben sie in deiner Sammlung und bekommen „Herkunft unbekannt“.`;
+        : `Aus dieser Quelle stammen ${copiesText(copies)}. Beim Löschen bleiben sie in deiner Sammlung und bekommen „Herkunft unbekannt“. Der Tagebuch-Eintrag bleibt.`;
       el('source-delete-box').hidden = false;
       renderAssignBox(collection, names, source.set_code);
     } else {

@@ -16,6 +16,7 @@ const SETTINGS_KEY = 'quickAddSettings';   // gemerkte Auswahl { setCode, finish
 const DEFAULT_FINISH = 'Standard';         // Vorauswahl, falls es diesen Wert in den Daten gibt
 const SOURCE = 'quickadd';                 // Absender im Signal "collection-changed"
 const HISTORY_SHOWN = 10;                  // so viele Einträge zeigt "Zuletzt erfasst"
+let pendingSourceId = null;                // Herkunft, die beim ersten Laden gewählt werden soll
 
 let entries = [];              // alle Karten, für die Suche aufbereitet
 let quantities = new Map();    // printing_id → Anzahl in meiner Sammlung
@@ -55,7 +56,13 @@ function loadData() {
         return;
       }
       fillOptions(getFilterOptions(entries), settings ?? {});
-      fillSourceOptions(sources, (settings ?? {}).sourceId);
+      // Vorgemerkte Herkunft (z. B. "Karten erfassen" im Tagebuch) geht vor der gemerkten
+      fillSourceOptions(sources, pendingSourceId ?? (settings ?? {}).sourceId);
+      if (pendingSourceId) {
+        pendingSourceId = null;
+        markSourceSelect();
+        saveSettings();
+      }
       render();
     } catch (error) {
       console.error('Schnellerfassung: Daten konnten nicht geladen werden:', error);
@@ -399,7 +406,11 @@ export function initQuickAddView() {
 
   // Quellen geändert (angelegt, umbenannt, gelöscht, Abgleich): Auswahl auffrischen
   window.addEventListener('sources-changed', async (event) => {
-    if (!loaded) return;
+    if (!loaded) {
+      // Reiter noch nie geöffnet: Auswahl fürs erste Laden vormerken
+      if (event.detail?.selectId) pendingSourceId = event.detail.selectId;
+      return;
+    }
     await reloadSources();
     // Neue Quelle über "+ Neue Quelle" aus diesem Reiter angelegt → gleich auswählen
     const selectId = event.detail?.selectId;

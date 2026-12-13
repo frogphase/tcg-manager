@@ -20,7 +20,7 @@ import {
 import { normalizeDeckCards, MAX_DECK_NAME_LENGTH, MAX_DECK_NOTE_LENGTH } from './logic/decks.js';
 import { cleanSourceFields, planQuantityChange, planAssignUnknown } from './logic/sources.js';
 import { cleanTags } from './logic/tags.js';
-import { cleanDiaryFields, makeDeckSnapshot } from './logic/diary.js';
+import { cleanDiaryFields, makeDeckSnapshot, planSourceEntries, sourceMirror } from './logic/diary.js';
 
 const DB_NAME = 'sorcery-manager';
 // Bei jeder Änderung am Aufbau der Datenbank (neuer Store, neuer Index) wird die Version erhöht
@@ -375,7 +375,11 @@ export async function replaceCollection(entries, decks = null, sources = null, c
   }
 
   await finish(tx, operations);
-  if (synced) requestSync();
+  if (synced) {
+    requestSync();
+  } else {
+    await ensureSourceEntries(userId);   // Quellen aus alten Backups ins Tagebuch übernehmen
+  }
 }
 
 // ===== Decks =====
@@ -489,10 +493,13 @@ export async function getSources() {
   return sources.filter((source) => !source.deleted);
 }
 
-// Legt eine Quelle an und liefert sie.
+// Legt eine Quelle an und liefert sie. Dazu entsteht ein schlichter Tagebuch-Eintrag
+// (Titel = Name, Datum, Typ aus der Art geraten), denn jede Quelle gehört zu einem Eintrag
+// (siehe "Tagebuch und Herkunft" in logic/diary.js). Beides in EINER Transaktion.
 // fields = { kind, set_code, name, acquired_on, note } (wird in logic/sources.js geprüft)
 export async function createSource(fields) {
   const userId = currentUserId();
+  const synced = isSynced(userId);
   const now = new Date().toISOString();
   const source = {
     id: crypto.randomUUID(),
@@ -501,11 +508,84 @@ export async function createSource(fields) {
     created_at: now,
     updated_at: now,
   };
+  // Ohne Datum gilt heute (das Tagebuch braucht ein Datum)
+  if (!source.acquired_on) source.acquired_on = now.slice(0, 10);
+  const [entry] = planSourceEntries([source], [], now);
   const db = await getDB();
-  const saved = isSynced(userId) ? markChanged(source, now) : source;
-  await db.add('sources', saved);
-  if (isSynced(userId)) requestSync();
-  return saved;
+  const tx = db.transaction(['sources', 'diary'], 'readwrite');
+  try {
+    const saved = synced ? markChanged(source, now) : source;
+    const diaryEntry = { ...entry, user_id: userId };
+    await tx.objectStore('sources').add(saved);
+    await tx.objectStore('diary').add(synced ? markChanged(diaryEntry, now) : diaryEntry);
+    await tx.done;
+    if (synced) requestSync();
+    window.dispatchEvent(new CustomEvent('diary-changed', { detail: { source: 'sources' } }));
+    return saved;
+  } catch (error) {
+    tx.done.catch(() => {});
+    throw error;
+  }
+}
+
+// Macht einen vorhandenen Tagebuch-Eintrag zur Herkunft von Karten ("Karten aus diesem Eintrag"):
+// legt die Quelle an (Name, Datum und Notiz aus dem Eintrag) und verknüpft sie.
+// fields = { kind, set_code } (Art und Set der Quelle). Liefert den gespeicherten Eintrag.
+export async function createSourceForEntry(entryId, fields) {
+  const userId = currentUserId();
+  const synced = isSynced(userId);
+  const now = new Date().toISOString();
+  const db = await getDB();
+  const tx = db.transaction(['sources', 'diary'], 'readwrite');
+  try {
+    const diary = tx.objectStore('diary');
+    const entry = await diary.get(entryId);
+    if (!entry || entry.deleted || entry.user_id !== userId) {
+      throw new Error('Der Eintrag wurde nicht gefunden.');
+    }
+    if (entry.source_id) throw new Error('Dieser Eintrag ist schon eine Herkunft.');
+    const source = {
+      id: crypto.randomUUID(),
+      user_id: userId,
+      ...cleanSourceFields({ ...sourceMirror(entry), kind: fields.kind, set_code: fields.set_code }),
+      created_at: now,
+      updated_at: now,
+    };
+    await tx.objectStore('sources').add(synced ? markChanged(source, now) : source);
+    const updated = { ...entry, source_id: source.id, updated_at: now };
+    const saved = synced ? markChanged(updated, now) : updated;
+    await diary.put(saved);
+    await tx.done;
+    if (synced) requestSync();
+    window.dispatchEvent(new CustomEvent('sources-changed', { detail: { source: 'diary' } }));
+    return saved;
+  } catch (error) {
+    tx.done.catch(() => {});
+    throw error;
+  }
+}
+
+// Einmalige Übernahme (läuft bei jedem Abgleich bzw. Start, tut aber nur etwas, wenn nötig):
+// Quellen ohne Tagebuch-Eintrag bekommen einen. Liefert die Zahl der neuen Einträge.
+async function ensureSourceEntries(userId) {
+  const synced = isSynced(userId);
+  const now = new Date().toISOString();
+  const db = await getDB();
+  const tx = db.transaction(['sources', 'diary'], 'readwrite');
+  const diary = tx.objectStore('diary');
+  const [sources, entries] = await Promise.all([
+    tx.objectStore('sources').index('user_id').getAll(userId),
+    diary.index('user_id').getAll(userId),
+  ]);
+  const created = planSourceEntries(sources, entries, now).map((entry) => {
+    const withUser = { ...entry, user_id: userId };
+    return synced ? markChanged(withUser, now) : withUser;
+  });
+  await finish(tx, created.map((entry) => diary.put(entry)));
+  if (created.length > 0) {
+    window.dispatchEvent(new CustomEvent('diary-changed', { detail: { source: 'sync' } }));
+  }
+  return created.length;
 }
 
 // Ändert eine Quelle. fields wie bei createSource (alle Felder). Liefert die gespeicherte Quelle.
@@ -729,7 +809,9 @@ export async function createDiaryEntry(fields) {
   }
 }
 
-// Ändert einen Eintrag. fields wie bei createDiaryEntry (alle Felder, wie im Formular).
+// Ändert einen Eintrag. fields wie bei createDiaryEntry (alle Felder, wie im Formular),
+// dazu optional source_kind und source_set_code für die verknüpfte Quelle.
+// Die Verknüpfung selbst (source_id) ändert sich hier nicht, siehe createSourceForEntry.
 // Der Deck-Stand wird nur neu eingefroren, wenn sich das Deck ändert oder
 // options.refreshDeck gesetzt ist ("Mit aktuellem Deck-Stand ersetzen").
 // Sonst bleibt der Stand von damals – auch wenn das Deck inzwischen gelöscht ist.
@@ -749,12 +831,31 @@ export async function updateDiaryEntry(entryId, fields, options = {}) {
     const deckFields = deckId !== entry.deck_id || options.refreshDeck
       ? await deckFieldsFor(tx, deckId, userId, now)
       : { deck_id: entry.deck_id, deck_snapshot: entry.deck_snapshot };
-    const sourceId = await checkSourceId(tx, fields.source_id ?? null, userId);
-    const updated = { ...entry, ...cleaned, ...deckFields, source_id: sourceId, updated_at: now };
+    const updated = { ...entry, ...cleaned, ...deckFields, updated_at: now };
     const saved = isSynced(userId) ? markChanged(updated, now) : updated;
     await store.put(saved);
+    let sourceChanged = false;
+
+    // Herkunft: Die Quelle übernimmt Titel, Datum und Notiz; Art und Set kommen aus
+    // fields.source_kind / fields.source_set_code (Baustein "Karten aus diesem Eintrag").
+    if (entry.source_id) {
+      const sources = tx.objectStore('sources');
+      const source = await sources.get(entry.source_id);
+      if (source && !source.deleted && source.user_id === userId) {
+        const sourceFields = cleanSourceFields({
+          ...source,
+          ...sourceMirror(saved),
+          ...('source_kind' in fields ? { kind: fields.source_kind } : {}),
+          ...('source_set_code' in fields ? { set_code: fields.source_set_code } : {}),
+        });
+        const changedSource = { ...source, ...sourceFields, updated_at: now };
+        await sources.put(isSynced(userId) ? markChanged(changedSource, now) : changedSource);
+        sourceChanged = true;
+      }
+    }
     await tx.done;
     if (isSynced(userId)) requestSync();
+    if (sourceChanged) window.dispatchEvent(new CustomEvent('sources-changed', { detail: { source: 'diary' } }));
     return saved;
   } catch (error) {
     tx.done.catch(() => {});
@@ -763,8 +864,16 @@ export async function updateDiaryEntry(entryId, fields, options = {}) {
 }
 
 // Löscht einen Eintrag. Angemeldet wird er erst als gelöscht markiert, bis der Server Bescheid weiß.
+// Ist der Eintrag eine Herkunft, wird die Quelle mit gelöscht; ihre Karten bleiben in der
+// Sammlung und bekommen "Herkunft unbekannt" (siehe deleteSource).
 export async function deleteDiaryEntry(entryId) {
   const userId = currentUserId();
+  const existing = await getDiaryEntry(entryId);
+  if (existing?.source_id) {
+    await deleteSource(existing.source_id);
+    window.dispatchEvent(new CustomEvent('sources-changed', { detail: { source: 'diary' } }));
+    window.dispatchEvent(new CustomEvent('collection-changed', { detail: { source: 'diary' } }));
+  }
   const db = await getDB();
   const tx = db.transaction('diary', 'readwrite');
   try {
@@ -979,6 +1088,7 @@ export function syncNow() {
 async function runSync() {
   const user = getActiveUser();
   if (!user) {
+    await ensureSourceEntries(LOCAL_USER_ID);
     setSyncStatus({ state: 'local', pending: 0, lastSyncAt: null, message: '' });
     return;
   }
@@ -1006,6 +1116,15 @@ async function runSync() {
         console.warn(`Tabelle "${config.store}" oder eine Spalte fehlt auf dem Server (SQL-Datei noch nicht ausgeführt). ` +
           'Die Daten bleiben vorerst nur auf diesem Gerät.');
       }
+    }
+
+    // Quellen ohne Tagebuch-Eintrag bekommen einen (einmalige Übernahme, siehe logic/diary.js).
+    // Erst jetzt, wenn Quellen und Tagebuch vom Server da sind; neue Einträge gleich hochladen.
+    if (await ensureSourceEntries(user.id) > 0) {
+      const diaryConfig = SYNC_TABLES.find((c) => c.store === 'diary');
+      await pushChanges(user.id, diaryConfig).catch((error) => {
+        if (!remote.isMissingTableError(error)) throw error;
+      });
     }
 
     const now = new Date().toISOString();

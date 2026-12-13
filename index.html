@@ -125,18 +125,22 @@
                    list="source-kind-options">
           </label>
           <datalist id="source-kind-options"></datalist>
-          <label class="field">Name (z. B. „Display vom 2.12.“)
+          <!-- Name, Datum und Notiz kommen bei vorhandenen Quellen aus dem Tagebuch-Eintrag
+               (source-diary-fields wird dann ausgeblendet, siehe sourcesView.js) -->
+          <p id="source-diary-link" class="hint" hidden></p>
+          <label class="field source-diary-field">Name (z. B. „Display vom 2.12.“)
             <input type="text" id="source-name" maxlength="60" required autocomplete="off">
           </label>
           <label class="field">Set (optional)
             <select id="source-set"></select>
           </label>
-          <label class="field">Datum (optional)
+          <label class="field source-diary-field">Datum (leer = heute)
             <input type="date" id="source-date">
           </label>
-          <label class="field">Notiz (optional)
+          <label class="field source-diary-field">Notiz (optional)
             <textarea id="source-note" maxlength="1000" rows="3"></textarea>
           </label>
+          <p id="source-new-hint" class="hint">Die Quelle erscheint auch als Eintrag in deinem Tagebuch.</p>
           <button type="submit" id="source-save-button" class="button">Speichern</button>
           <p id="source-save-message" class="message" role="status"></p>
         </form>
@@ -413,29 +417,22 @@
             </label>
           </details>
 
+          <!-- Herkunft: Kamen bei diesem Eintrag Karten zu mir (Kauf, Gewinn, Tausch)?
+               Dann ist der Eintrag eine Quelle, die man beim Erfassen als Herkunft wählt. -->
           <details id="diary-block-source" class="diary-block">
-            <summary>Kauf / Herkunft <span class="diary-block-value"></span></summary>
-            <p class="hint">Z. B. ein Booster-Display. Die Quelle kannst du beim Erfassen der Karten als Herkunft wählen.</p>
-            <label class="field">Quelle
-              <select id="diary-source"></select>
+            <summary>Karten aus diesem Eintrag <span class="diary-block-value"></span></summary>
+            <p id="diary-source-intro" class="hint">Kamen hier Karten zu dir, z. B. durch einen Kauf, einen Gewinn oder einen Tausch? Dann leg den Eintrag als Herkunft an. Beim Erfassen der Karten wählst du ihn aus.</p>
+            <label class="field">Art (z. B. Booster-Display, Precon-Deck, Preis-Booster)
+              <input type="text" id="diary-source-kind" maxlength="40" list="diary-source-kind-options">
+            </label>
+            <datalist id="diary-source-kind-options"></datalist>
+            <label class="field">Set (optional)
+              <select id="diary-source-set"></select>
             </label>
             <p id="diary-source-info" class="hint"></p>
-            <!-- Neue Quelle direkt hier anlegen; das Datum kommt aus dem Eintrag -->
-            <div id="diary-source-new" class="diary-source-new">
-              <p class="diary-subtitle">Oder neue Quelle anlegen</p>
-              <label class="field">Art (z. B. Booster-Display, Precon-Deck, Tausch)
-                <input type="text" id="diary-source-kind" maxlength="40" list="diary-source-kind-options">
-              </label>
-              <datalist id="diary-source-kind-options"></datalist>
-              <label class="field">Name
-                <input type="text" id="diary-source-name" maxlength="60">
-              </label>
-              <label class="field">Set (optional)
-                <select id="diary-source-set"></select>
-              </label>
-              <button type="button" id="diary-source-create" class="button button-secondary">Quelle anlegen und verknüpfen</button>
-              <p id="diary-source-message" class="message" role="status"></p>
-            </div>
+            <button type="button" id="diary-source-create" class="button button-secondary">Als Herkunft anlegen</button>
+            <button type="button" id="diary-source-remove" class="button button-danger" hidden>Herkunft entfernen</button>
+            <p id="diary-source-message" class="message" role="status"></p>
           </details>
 
           <details id="diary-block-note" class="diary-block">

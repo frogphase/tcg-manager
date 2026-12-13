@@ -113,7 +113,8 @@ function renderMatchList(matches) {
 // Inhalt eines Eintrags zum Lesen: nur die ausgefüllten Bausteine, jeder in einem Kasten.
 //   context.cardsById  Karten (für die Liste des Deck-Stands)
 //   context.deckExtra  zusätzliche Elemente im Deck-Kasten (eigenes Tagebuch: Vergleich, Knöpfe)
-//   context.source     Elemente für den Kasten "Kauf / Herkunft" (null = nicht anzeigen)
+//   context.source     Elemente für den Kasten "Karten aus diesem Eintrag" (null = nicht anzeigen)
+//   context.sourceTitle Überschrift dieses Kastens
 //   context.emptyText  Text, wenn nichts ausgefüllt ist
 // Liefert eine Liste von Elementen.
 export function renderEntrySections(entry, context) {
@@ -154,7 +155,7 @@ export function renderEntrySections(entry, context) {
       details));
   }
 
-  if (context.source) sections.push(readSection('Kauf / Herkunft', ...context.source));
+  if (context.source) sections.push(readSection(context.sourceTitle ?? 'Herkunft', ...context.source));
 
   if (entry.note) sections.push(readSection('Notiz', make('p', 'diary-read-note', entry.note)));
 
