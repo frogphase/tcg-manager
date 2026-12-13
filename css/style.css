@@ -105,6 +105,14 @@ main {
   color: var(--accent);
 }
 
+/* Link, der wie ein Button aussieht (z. B. "Freunde ansehen" in den Optionen) */
+.panel-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
 /* Gesperrt, z. B. während ein Import läuft */
 .button:disabled {
   opacity: 0.6;

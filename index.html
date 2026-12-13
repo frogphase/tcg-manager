@@ -525,6 +525,13 @@
     </section>
 
     <section id="view-einstellungen" data-title="Einstellungen" hidden>
+      <!-- Freunde haben keinen eigenen Punkt in der Leiste unten, man erreicht sie von hier -->
+      <div class="panel">
+        <h2>Freunde</h2>
+        <p class="hint">Sammlungen, Decks und Tagebücher der anderen ansehen (nur angemeldet).</p>
+        <a href="#freunde" class="button button-secondary panel-link">Freunde ansehen</a>
+      </div>
+
       <div class="panel">
         <h2>Kartendaten</h2>
         <p id="card-data-status">Wird geladen …</p>
@@ -654,12 +661,8 @@
       <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v16H6.5A1.5 1.5 0 0 0 5 20.5z"/><path d="M5 20.5A1.5 1.5 0 0 0 6.5 22H19v-3"/><path d="M9 7.5h6M9 11h4"/></svg></span>
       <span class="nav-label">Tagebuch</span>
     </a>
-    <a href="#freunde" data-view="freunde">
-      <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M15.5 4.8a3.5 3.5 0 0 1 0 6.4M18 14.6c2.1.7 3.5 2.7 3.5 5.4"/></svg></span>
-      <span class="nav-label">Freunde</span>
-    </a>
     <a href="#einstellungen" data-view="einstellungen">
-      <!-- Kurz "Optionen", damit sechs Punkte nebeneinander passen; die Seite heißt "Einstellungen" -->
+      <!-- Kurz "Optionen", damit alle Punkte gut nebeneinander passen; die Seite heißt "Einstellungen" -->
       <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg></span>
       <span class="nav-label">Optionen</span>
     </a>

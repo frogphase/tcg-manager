@@ -19,6 +19,12 @@ import { requestSync } from './storage.js';
 
 const DEFAULT_VIEW = 'suche';
 
+// Ansichten ohne eigenen Punkt in der Leiste unten: Welcher Punkt soll dort leuchten?
+// (Freunde erreicht man über die Optionen.)
+const NAV_PARENT = {
+  freunde: 'einstellungen',
+};
+
 // Was beim Sichtbarwerden einer Ansicht passieren soll (z. B. geänderte Daten nachladen)
 const onShow = {
   suche: showSearchView,
@@ -51,8 +57,9 @@ function showView(viewName, param, sub) {
   document.getElementById('view-title').textContent = target.dataset.title;
 
   // Aktiven Navigationspunkt markieren (aria-current hilft auch Screenreadern)
+  const navView = NAV_PARENT[viewName] ?? viewName;
   document.querySelectorAll('.bottom-nav a').forEach((link) => {
-    if (link.dataset.view === viewName) {
+    if (link.dataset.view === navView) {
       link.setAttribute('aria-current', 'page');
     } else {
       link.removeAttribute('aria-current');
