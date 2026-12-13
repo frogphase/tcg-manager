@@ -1463,8 +1463,45 @@ a.button {
   flex-wrap: wrap;   /* damit die Aufschlüsselung als eigene Zeile darunter passt */
 }
 
-.source-breakdown {
+/* Herkunft eines Drucks: zugeklappt nur eine schlichte Zeile unter dem Druck */
+.source-details {
   flex-basis: 100%;
+  min-width: 0;
+}
+
+.source-summary {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 40px;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  cursor: pointer;
+  list-style: none;   /* Standard-Dreieck ausblenden, eigenes Zeichen unten */
+}
+
+.source-summary::-webkit-details-marker {
+  display: none;
+}
+
+.source-summary-label::before {
+  content: '▸ ';
+}
+
+.source-details[open] .source-summary-label::before {
+  content: '▾ ';
+}
+
+/* Quellen in einer Zeile, zu lange Texte enden mit "…" */
+.source-summary-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.source-breakdown {
   margin: 2px 0 4px;
   padding-left: 10px;
   border-left: 2px solid var(--border);

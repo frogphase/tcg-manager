@@ -27,6 +27,7 @@ let collection = [];          // alle Sammlungseinträge (mit Herkunft)
 let sources = [];             // alle meine Quellen
 let sourceNames = new Map();  // source_id → Name
 let expandedCardId = null;
+let openBreakdowns = new Set(); // printing_ids, deren Herkunft gerade aufgeklappt ist (bleibt nach −/+ offen)
 let visibleLimit = PAGE_SIZE;
 let filters = null;           // Filterzeile wie in der Suche (Set, Seltenheit, Element), siehe cardFilters.js
 
@@ -117,10 +118,19 @@ async function afterChange() {
 
 // Aufschlüsselung eines Drucks nach Herkunft, mit −/+ und "verschieben".
 // Nur wenn es Quellen gibt und ich den Druck besitze.
+// Standardmäßig zugeklappt: <details> zeigt nur eine Zeile "Herkunft ▸ 1× Display …",
+// erst ein Tipp darauf öffnet die Knöpfe zum Ändern und Verschieben.
 function renderSourceBreakdown(printing) {
   const own = collection.filter((e) => e.printing_id === printing.id);
   if (sources.length === 0 || own.length === 0) return null;
 
+  const details = make('details', 'source-details');
+  details.open = openBreakdowns.has(printing.id);
+  // Offen/zu merken, damit die Herkunft nach einem Tipp auf −/+ (Liste wird neu gebaut) offen bleibt
+  details.addEventListener('toggle', () => {
+    if (details.open) openBreakdowns.add(printing.id);
+    else openBreakdowns.delete(printing.id);
+  });
   const box = make('div', 'source-breakdown');
   const errorEl = make('p', 'error');
   errorEl.setAttribute('role', 'alert');
@@ -136,6 +146,14 @@ function renderSourceBreakdown(printing) {
 
   // Eine Zeile pro Herkunft: "2× Display vom 2.12."  [−] [+]  [verschieben ▾]
   const sorted = [...own].sort((a, b) => nameOf(a.source_id).localeCompare(nameOf(b.source_id), 'de'));
+
+  // Zugeklappte Zeile: "Herkunft" und kurz, woher die Exemplare stammen
+  const summary = make('summary', 'source-summary');
+  summary.append(
+    make('span', 'source-summary-label', 'Herkunft'),
+    make('span', 'source-summary-text',
+      sorted.map((entry) => `${entry.quantity}× ${nameOf(entry.source_id ?? null)}`).join(', ')));
+  details.append(summary, box);
   for (const entry of sorted) {
     const sourceId = entry.source_id ?? null;
     const line = make('div', 'source-line');
@@ -176,7 +194,7 @@ function renderSourceBreakdown(printing) {
     box.append(add);
   }
   box.append(errorEl);
-  return box;
+  return details;
 }
 
 // ===== Anzeige =====
