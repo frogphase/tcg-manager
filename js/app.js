@@ -11,6 +11,7 @@ import { initSearchView, showSearchView } from './views/searchView.js';
 import { initCollectionView, showCollectionView } from './views/collectionView.js';
 import { initDeckView, showDeckView } from './views/deckView.js';
 import { initFriendsView, showFriendsView } from './views/friendsView.js';
+import { initDiaryView, showDiaryView } from './views/diaryView.js';
 import { initSettingsView } from './views/settingsView.js';
 import { registerServiceWorker } from './pwa.js';
 import { onAuthChange } from './auth.js';
@@ -23,6 +24,7 @@ const onShow = {
   suche: showSearchView,
   sammlung: showCollectionView,
   decks: showDeckView,
+  tagebuch: showDiaryView,
   freunde: showFriendsView,
 };
 
@@ -108,6 +110,7 @@ try {
       window.dispatchEvent(new CustomEvent('collection-changed', { detail: { source: 'auth' } }));
       window.dispatchEvent(new CustomEvent('decks-changed', { detail: { source: 'auth' } }));
       window.dispatchEvent(new CustomEvent('card-tags-changed', { detail: { source: 'auth' } }));
+      window.dispatchEvent(new CustomEvent('diary-changed', { detail: { source: 'auth' } }));
     }
     requestSync(0);
   });
@@ -124,6 +127,7 @@ const serviceWorkerReady = registerServiceWorker();
 initSearchView();
 initCollectionView();
 initDeckView();
+initDiaryView();
 initFriendsView();
 initSettingsView(serviceWorkerReady);
 showCurrentRoute();

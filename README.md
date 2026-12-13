@@ -18,7 +18,8 @@ Eine kleine Web-App (PWA) zum Verwalten der eigenen Kartensammlung für das Samm
 - Ansicht „Meine Sammlung“ mit Set-Fortschritt („Was fehlt mir noch?“) als Liste oder Sammelordner
 - Kartenbilder als Vorschau und Großansicht
 - Decks: anlegen und bearbeiten, mit Regelprüfung und Reiter „Fehlt mir“, Deckliste als Text kopieren (z. B. für Sorcery Online)
-- Backup: Export und Import von Sammlung, Decks, Quellen und Schlagworten als JSON-Datei
+- Tagebuch: Spieleabende, Turniere oder Käufe schnell mit Datum und Titel eintragen; optional Ort, Deck (mit eingefrorenem Stand der Liste), Matches, Platzierung, Kauf/Herkunft und Notiz
+- Backup: Export und Import von Sammlung, Decks, Quellen, Schlagworten und Tagebuch als JSON-Datei
 - Installierbar und offline nutzbar (PWA)
 - Optional mit Konto: Sammlung und Decks online abgleichen, Sammlungen und Decks von Freunden ansehen und mit der eigenen vergleichen
 
@@ -26,7 +27,7 @@ Eine kleine Web-App (PWA) zum Verwalten der eigenen Kartensammlung für das Samm
 
 Ohne Anmeldung bleibt die Sammlung lokal im Browser (IndexedDB). Die App lädt dann nur Kartendaten von der Sorcery-API und Kartenbilder von Kairos Archive, schickt aber keine eigenen Daten weg.
 
-Wer sich anmeldet, gleicht Sammlung und Decks mit einer Online-Datenbank ([Supabase](https://supabase.com/)) ab. Änderungen ohne Internet werden vorgemerkt und später hochgeladen. Alle angemeldeten Nutzer können die Sammlungen, Decks, Quellen, Schlagworte und Anzeigenamen der anderen sehen, ändern kann jeder nur seine eigenen. Konten werden vom Betreiber angelegt, eine Registrierung in der App gibt es nicht.
+Wer sich anmeldet, gleicht Sammlung und Decks mit einer Online-Datenbank ([Supabase](https://supabase.com/)) ab. Änderungen ohne Internet werden vorgemerkt und später hochgeladen. Alle angemeldeten Nutzer können die Sammlungen, Decks, Quellen, Schlagworte, Tagebücher und Anzeigenamen der anderen sehen, ändern kann jeder nur seine eigenen. Konten werden vom Betreiber angelegt, eine Registrierung in der App gibt es nicht.
 
 ## Lokal starten
 
@@ -42,4 +43,4 @@ Dann `http://localhost:3000` öffnen. Ein lokaler Server ist nötig, weil der Br
 
 HTML, CSS und JavaScript ohne Framework und ohne Build-Schritt. Zum Speichern dient IndexedDB über die Bibliothek [idb](https://github.com/jakearchibald/idb) (ISC-Lizenz, liegt in `js/vendor/`). Für die Online-Funktionen kommt [supabase-js](https://github.com/supabase/supabase-js) dazu (MIT-Lizenz, ebenfalls als lokale Kopie in `js/vendor/`).
 
-Die Datenbank-Tabellen und Zugriffsregeln (Row Level Security) stehen in `supabase/` und werden einmalig im SQL Editor von Supabase ausgeführt: zuerst `schema.sql`, dann `002_decks.sql`, dann `003_sources.sql`, dann `004_card_tags.sql`.
+Die Datenbank-Tabellen und Zugriffsregeln (Row Level Security) stehen in `supabase/` und werden einmalig im SQL Editor von Supabase ausgeführt: zuerst `schema.sql`, dann `002_decks.sql`, dann `003_sources.sql`, dann `004_card_tags.sql`, dann `005_diary.sql`.

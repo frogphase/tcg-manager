@@ -202,3 +202,20 @@ export async function fetchCardTags(userId) {
 
 export const upsertCardTagRows = (rows) => upsertRows('card_tags', rows, UPSERT_CHUNK);
 export const deleteCardTagRows = (ids) => deleteRows('card_tags', ids);
+
+// ===== Tagebuch =====
+
+const DIARY_COLUMNS = 'id,user_id,entry_date,title,place,deck_id,deck_snapshot,matches,source_id,placement,note,created_at,updated_at';
+// Ein Eintrag kann einen ganzen Deck-Stand enthalten (bis 64 KB), deshalb wenige pro Anfrage
+const DIARY_UPSERT_CHUNK = 20;
+
+// Alle Tagebuch-Einträge eines Nutzers.
+export async function fetchDiary(userId) {
+  await ensureSession();
+  return fetchAllPages((from, to) => getSupabase()
+    .from('diary_entries').select(DIARY_COLUMNS).eq('user_id', userId)
+    .order('id').range(from, to));
+}
+
+export const upsertDiaryRows = (rows) => upsertRows('diary_entries', rows, DIARY_UPSERT_CHUNK);
+export const deleteDiaryRows = (ids) => deleteRows('diary_entries', ids);

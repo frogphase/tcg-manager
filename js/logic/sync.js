@@ -9,6 +9,7 @@
 //                 ob ein Eintrag während des Hochladens noch einmal geändert wurde.
 
 import { normalizeDeckCards } from './decks.js';
+import { normalizeMatches, normalizeSnapshot } from './diary.js';
 import { compareText } from './sort.js';
 
 // Höchste erlaubte Anzahl pro Sammlungseintrag (wie in der Datenbank)
@@ -89,6 +90,31 @@ export const CARD_TAGS_TABLE = {
       user_id: row.user_id,
       card_id: row.card_id,
       tags: [...(Array.isArray(row.tags) ? row.tags : [])].sort(compareText),
+      created_at: normalizeTime(row.created_at),
+      updated_at: normalizeTime(row.updated_at),
+    };
+  },
+};
+
+// Tagebuch (supabase/005_diary.sql). Matches und Deck-Stand werden bereinigt wie die
+// Kartenliste eines Decks (JSON vom Server, evtl. in anderer Reihenfolge der Felder).
+// deck_id darf auf ein gelöschtes Deck zeigen: Der Stand im Eintrag bleibt trotzdem erhalten.
+export const DIARY_TABLE = {
+  fields: ['id', 'user_id', 'entry_date', 'title', 'place', 'deck_id', 'deck_snapshot', 'matches',
+    'source_id', 'placement', 'note', 'created_at', 'updated_at'],
+  normalize(row) {
+    return {
+      id: row.id,
+      user_id: row.user_id,
+      entry_date: row.entry_date,             // Text "JJJJ-MM-TT"
+      title: row.title ?? '',
+      place: row.place ?? '',
+      deck_id: row.deck_id ?? null,
+      deck_snapshot: normalizeSnapshot(row.deck_snapshot),
+      matches: normalizeMatches(row.matches),
+      source_id: row.source_id ?? null,      // Kauf / Herkunft (Quelle), null = keine
+      placement: row.placement ?? '',
+      note: row.note ?? '',
       created_at: normalizeTime(row.created_at),
       updated_at: normalizeTime(row.updated_at),
     };
@@ -292,13 +318,41 @@ export function planLocalTagUpload(localRows, userRows, userId, now, newId) {
 
 // Plan für "Lokale Decks hochladen": Decks ohne Konto bekommen den Nutzer und neue IDs.
 // Decks werden nicht zusammengeführt (zwei Decks mit gleichem Namen sind erlaubt).
-// Liefert { put: [Decks des Nutzers], removeIds: [IDs der lokalen Decks] }.
+// Liefert { put: [Decks des Nutzers], removeIds: [IDs der lokalen Decks], idMap }.
+// idMap (alte ID → neue ID) braucht planLocalDiaryUpload, damit Tagebuch-Einträge
+// weiter auf ihr Deck zeigen.
 export function planLocalDeckUpload(localDecks, userId, now, newId) {
+  const idMap = new Map();
+  const put = [];
+  for (const deck of localDecks) {
+    if (deck.deleted) continue;
+    const id = newId();
+    idMap.set(deck.id, id);
+    put.push(markChanged({ ...deck, id, user_id: userId, deleted: false, local_rev: 0 }, now));
+  }
+  return { put, removeIds: localDecks.map((deck) => deck.id), idMap };
+}
+
+// Plan für "Lokales Tagebuch hochladen": Einträge ohne Konto bekommen den Nutzer und neue IDs,
+// ihr Deck-Verweis die neue Deck-ID (deckIdMap aus planLocalDeckUpload) und ihre Quelle die
+// neue Quellen-ID (sourceIdMap aus planLocalSourceUpload).
+// Ein Verweis auf ein nicht mehr vorhandenes Deck bleibt stehen; der Deck-Stand im Eintrag
+// ist ohnehin eine eigene Kopie. Eine unbekannte Quelle fällt weg (sonst lehnt der Server ab).
+// Liefert { put, removeIds }.
+export function planLocalDiaryUpload(localEntries, userId, now, newId, deckIdMap = new Map(), sourceIdMap = new Map()) {
   return {
-    put: localDecks
-      .filter((deck) => !deck.deleted)
-      .map((deck) => markChanged({ ...deck, id: newId(), user_id: userId, deleted: false, local_rev: 0 }, now)),
-    removeIds: localDecks.map((deck) => deck.id),
+    put: localEntries
+      .filter((entry) => !entry.deleted)
+      .map((entry) => markChanged({
+        ...entry,
+        id: newId(),
+        user_id: userId,
+        deck_id: entry.deck_id ? (deckIdMap.get(entry.deck_id) ?? entry.deck_id) : null,
+        source_id: sourceIdMap.get(entry.source_id) ?? null,
+        deleted: false,
+        local_rev: 0,
+      }, now)),
+    removeIds: localEntries.map((entry) => entry.id),
   };
 }
 

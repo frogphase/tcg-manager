@@ -1,12 +1,13 @@
 // friendsView.js – Ansicht "Freunde":
 // - #freunde        Liste der Freunde mit Größe ihrer Sammlung
-// - #freunde/<id>   Decks eines Freundes (Liste) und seine Sammlung, verglichen mit meiner
+// - #freunde/<id>   Decks eines Freundes (Liste), sein Tagebuch und seine Sammlung, verglichen mit meiner
 // - #freunde/<id>/<deck>  ein Deck des Freundes (zeigt friendDeckView.js)
 // Braucht Anmeldung und Internet: Die Sammlungen der Freunde liegen nur auf dem Server.
 // Daten kommen nur über storage.js, Filtern/Vergleichen nur über logic/.
 
 import {
   getAllCards, getAllPrintings, getCollection, getFriendsOverview, getFriendCollection, getFriendDecks,
+  getFriendDiary,
 } from '../storage.js';
 import { getActiveUser } from '../auth.js';
 import { buildSearchEntries, filterEntries } from '../logic/filter.js';
@@ -15,6 +16,7 @@ import { compareEntries } from '../logic/compare.js';
 import { sortDecks } from '../logic/decks.js';
 import { make, cardDetailsText, printingLabel, printingSubText } from './cardList.js';
 import { deckListItem } from './deckParts.js';
+import { diaryItemHead, renderDiaryMonths, renderEntryBody } from './diaryParts.js';
 import { initFriendDeckView, showFriendDeck, leaveFriendDeck } from './friendDeckView.js';
 
 const PAGE_SIZE = 100;
@@ -132,10 +134,13 @@ async function showFriendDetail(friendId) {
     el('friend-more').hidden = true;
     el('friend-decks-title').textContent = 'Decks';
     el('friend-deck-list').replaceChildren();
+    el('friend-diary-title').textContent = 'Tagebuch';
+    el('friend-diary-list').replaceChildren();
   }
   showStatus('Sammlung wird geladen …');
   // Decks unabhängig von der Sammlung laden: Ein Fehler beim einen stört das andere nicht
   showFriendDecks(friendId, token);
+  showFriendDiary(friendId, token);
 
   try {
     await loadCardData();
@@ -179,6 +184,36 @@ async function showFriendDecks(friendId, token) {
     el('friend-deck-list').replaceChildren();
     status.className = 'list-status error';
     status.textContent = `Decks konnten nicht geladen werden: ${error.message}`;
+  }
+}
+
+// Tagebuch des Freundes: nur lesen, jeder Eintrag lässt sich aufklappen.
+async function showFriendDiary(friendId, token) {
+  const status = el('friend-diary-status');
+  status.className = 'list-status';
+  status.textContent = 'Tagebuch wird geladen …';
+
+  try {
+    const [{ displayName, entries: diary }] = await Promise.all([getFriendDiary(friendId), loadCardData()]);
+    if (token !== loadToken) return;
+
+    el('friend-diary-title').textContent = `Tagebuch von ${displayName}`;
+    status.textContent = diary.length === 0 ? `${displayName} hat noch keine Tagebuch-Einträge.` : '';
+    el('friend-diary-list').replaceChildren(...renderDiaryMonths(diary, (entry) => {
+      const details = make('details', 'diary-item-details');
+      const summary = make('summary', 'diary-link');
+      summary.append(diaryItemHead(entry));
+      details.append(summary, renderEntryBody(entry, cardsById));
+      const item = make('li', 'diary-item');
+      item.append(details);
+      return item;
+    }));
+  } catch (error) {
+    if (token !== loadToken) return;
+    console.error('Tagebuch des Freundes konnte nicht geladen werden:', error);
+    el('friend-diary-list').replaceChildren();
+    status.className = 'list-status error';
+    status.textContent = `Tagebuch konnte nicht geladen werden: ${error.message}`;
   }
 }
 

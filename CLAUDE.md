@@ -5,7 +5,7 @@ Eine Web-App (PWA) zur Verwaltung meiner Kartensammlung des TCG **Sorcery: Conte
 Hauptsächlich genutzt auf dem Android-Smartphone, auch offline.
 
 **Phase 1 (fertig):** rein offline, nur für mich. Daten liegen lokal auf dem Handy.
-**Phase 2 (begonnen):** online mit Login und Social-Funktionen über Supabase. Login, Online-Abgleich der Sammlung und Decks sowie Sammlungen und Decks von Freunden ansehen gibt es schon. Tauschkarten anbieten fehlt noch.
+**Phase 2 (begonnen):** online mit Login und Social-Funktionen über Supabase. Login, Online-Abgleich der Sammlung, Decks und des Tagebuchs sowie Sammlungen und Decks von Freunden ansehen gibt es schon. Tauschkarten anbieten fehlt noch.
 
 Die App muss weiterhin ohne Anmeldung und ohne Internet voll nutzbar bleiben.
 
@@ -43,11 +43,13 @@ Die App muss weiterhin ohne Anmeldung und ohne Internet voll nutzbar bleiben.
      Minus ohne bestimmte Quelle nimmt zuerst ein Exemplar ohne Herkunft, sonst das zuletzt hinzugefügte. Das „+“ in der Suche bucht auf „unbekannt“, nur „Erfassen“ benutzt die dort gewählte Herkunft.
    - `card_tags`: eigene Schlagworte (eigene ID, `user_id`, `card_id`, `tags` als Liste), ein Datensatz pro Nutzer und **Karte** (nicht Druck). Kleinbuchstaben, ohne Komma, max. 30 Zeichen, max. 20 pro Karte.
    - `decks`: eigene Decks (eigene ID, `user_id`, Name, Notiz, Kartenliste). Ein Deck verweist auf **Karten** (`card_id`), nicht auf Drucke: `[{ card_id, section, quantity }]` mit `section` = `avatar`, `spellbook`, `atlas` oder `collection`.
+   - `diary_entries` (lokal Store `diary`): Tagebuch. Pflicht sind nur Datum (`entry_date`) und Titel, alles andere ist optional: Ort/Event (`place`), Deck (`deck_id` plus `deck_snapshot` = eingefrorener Stand `{ name, taken_at, cards }`), Matches (`[{ result: win|loss|draw, opponent }]`), Platzierung, Kauf/Herkunft (`source_id`, Verweis auf `sources`) und Notiz.
+     Das Deck bleibt immer aktuell; der Stand im Eintrag wird nur beim Wählen eines Decks oder per „Durch aktuellen Deck-Stand ersetzen“ neu eingefroren und bleibt auch nach dem Löschen des Decks erhalten. `deck_id` hat deshalb in der Datenbank keine Verweis-Regel.
 3. **Stabile, eindeutige IDs.**
    Karten und Drucke behalten die IDs aus der Datenquelle. Sammlungseinträge bekommen eigene, eindeutige IDs (z. B. UUIDs), damit sie später sauber zu Supabase hochgeladen werden können.
 4. **`user_id` von Anfang an.**
    Jeder Sammlungseintrag hat eine `user_id`, auch wenn es vorerst nur einen lokalen Nutzer gibt.
-5. **Export/Import als JSON**: Backup und Umzugsweg zugleich. Das Backup enthält Sammlung, Decks, Quellen und Schlagworte (Format-Version 4), ein Import ersetzt alles gemeinsam. Ältere Versionen lassen sich weiter laden.
+5. **Export/Import als JSON**: Backup und Umzugsweg zugleich. Das Backup enthält Sammlung, Decks, Quellen, Schlagworte und Tagebuch (Format-Version 5), ein Import ersetzt alles gemeinsam. Ältere Versionen lassen sich weiter laden.
 6. Keine hartcodierten Werte, wo sie sich ändern können (Sets, Seltenheiten usw. kommen aus den Daten).
 7. Saubere Trennung: reine Hilfsfunktionen (Filtern, Zählen, Sortieren) getrennt von Darstellung und Speicherung.
 
@@ -86,6 +88,8 @@ Die App muss weiterhin ohne Anmeldung und ohne Internet voll nutzbar bleiben.
 - [x] Eigene Schlagworte (Tags) pro Karte, z. B. „removal“: Tabelle `card_tags` (ein Datensatz pro Nutzer und Karte mit Liste), Bearbeiten in der aufgeklappten Karte, Suche über das gemeinsame Suchfeld
 - [x] Link „Auf Curiosa ansehen (FAQ)“ in der aufgeklappten Karte (offizielle Kartenseite, nur verlinkt, keine Texte übernommen)
 - [x] Deck-Statistik: Reiter „Statistik“ im Deck (auch aufklappbar bei Decks von Freunden): Kostenkurve des Spellbooks mit Durchschnitt, pro Element benötigte Schwellen der Spells und gelieferte Symbole der Sites (Warnung, wenn keine Site ein gebrauchtes Element liefert), Verteilung der Kartentypen (`logic/deckStats.js`, Darstellung in `deckParts.js`)
+- [x] Tagebuch (Reiter „Tagebuch“ unten, wie ein Film-Tagebuch): Schnell-Eintrag mit Datum und Titel, aufklappbare optionale Bausteine (Ort/Event, Deck mit eingefrorenem Stand und „seitdem geändert“, Matches S/N/U, Platzierung, Kauf/Herkunft mit Quelle verknüpfen oder neu anlegen, Notiz). Freunde sehen das Tagebuch nur lesend (`logic/diary.js`, `views/diaryView.js`, `views/diaryParts.js`)
+- [ ] Tagebuch später: Versionsverlauf pro Deck (alle Stände aus dem Tagebuch), Siegquote pro Deck, Fotos
 - [ ] Wunschliste
 - [ ] Tauschliste (Vorbereitung für Phase 2)
 - [ ] Zustand und Notiz eines Sammlungseintrags bearbeiten
@@ -115,8 +119,8 @@ Die App muss weiterhin ohne Anmeldung und ohne Internet voll nutzbar bleiben.
 
 ## Online-Teil (Supabase)
 - Konten lege ich selbst im Supabase-Dashboard an. Es gibt keine Registrierung in der App und keine Mails.
-- Alle angemeldeten Nutzer dürfen Profile, Sammlungen, Decks, Quellen und Schlagworte aller anderen lesen („Freunde“), ändern darf jeder nur seine eigenen Daten.
-- Die Tabellen und Zugriffsregeln stehen als SQL in `supabase/` und werden einmalig im SQL Editor von Supabase ausgeführt, in der Reihenfolge der Dateinamen (`schema.sql`, dann `002_decks.sql`, dann `003_sources.sql`, dann `004_card_tags.sql`). Neue Änderungen kommen als weitere nummerierte Datei dazu (`005_….sql`). Diese Dateien gehören nicht zur App und stehen nicht in `sw.js`.
+- Alle angemeldeten Nutzer dürfen Profile, Sammlungen, Decks, Quellen, Schlagworte und Tagebücher aller anderen lesen („Freunde“), ändern darf jeder nur seine eigenen Daten.
+- Die Tabellen und Zugriffsregeln stehen als SQL in `supabase/` und werden einmalig im SQL Editor von Supabase ausgeführt, in der Reihenfolge der Dateinamen (`schema.sql`, dann `002_decks.sql`, dann `003_sources.sql`, dann `004_card_tags.sql`, dann `005_diary.sql`). Neue Änderungen kommen als weitere nummerierte Datei dazu (`006_….sql`). Diese Dateien gehören nicht zur App und stehen nicht in `sw.js`.
 - Die Grenzen (z. B. maximale Länge von Namen und Notizen, Anzahl der Einträge) stehen sowohl in der Datenbank als auch in der App. Wer sie ändert, ändert beide Stellen.
 
 ## Ordnerstruktur
@@ -135,10 +139,11 @@ js/cardImages.js     einzige Stelle, die Bildadressen baut, und Bildnachweis
 js/cardLinks.js      einzige Stelle, die Links zur offiziellen Kartenseite (curiosa.io, mit FAQ) baut
 js/backup.js         Export/Import von Sammlung und Decks als JSON
 js/logic/            reine Hilfsfunktionen (filter.js, sort.js, stats.js, sync.js, decks.js, compare.js,
-                     sets.js, quickAdd.js, sources.js, tags.js, deckImport.js, deckStats.js)
+                     sets.js, quickAdd.js, sources.js, tags.js, deckImport.js, deckStats.js, diary.js)
 js/views/            Darstellung (searchView.js, quickAddView.js, collectionView.js, setProgressView.js, sourcesView.js,
-                     deckView.js, deckEditor.js, friendsView.js, friendDeckView.js, settingsView.js,
-                     accountView.js) und gemeinsame Bausteine (cardList.js, cardFilters.js, cardTags.js, deckParts.js, imageViewer.js, ui.js)
+                     deckView.js, deckEditor.js, diaryView.js, friendsView.js, friendDeckView.js, settingsView.js,
+                     accountView.js) und gemeinsame Bausteine (cardList.js, cardFilters.js, cardTags.js, deckParts.js,
+                     diaryParts.js, imageViewer.js, ui.js)
 js/vendor/           Fremdbibliotheken als lokale Kopie mit Lizenz (idb, supabase-js)
 supabase/            SQL für Tabellen und Zugriffsregeln (nicht Teil der App)
 icons/               App-Icons (192 und 512 px, maskable)

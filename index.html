@@ -333,6 +333,109 @@
       </div>
     </section>
 
+    <section id="view-tagebuch" data-title="Tagebuch" hidden>
+      <!-- Übersicht (#tagebuch): Schnell-Eintrag oben, darunter alle Einträge nach Monaten -->
+      <div id="diary-overview">
+        <!-- Schnell-Eintrag: nur Datum und Titel, alles andere später in den Bausteinen -->
+        <form id="diary-quick-form" class="panel diary-quick" autocomplete="off">
+          <div class="diary-quick-row">
+            <input type="date" id="diary-quick-date" required aria-label="Datum">
+            <input type="text" id="diary-quick-title" maxlength="80" required
+                   placeholder="z. B. Spieleabend, 3 Matches" aria-label="Titel" enterkeyhint="done">
+          </div>
+          <button type="submit" id="diary-quick-button" class="button">Eintragen</button>
+          <p id="diary-quick-message" class="message" role="status"></p>
+        </form>
+        <p id="diary-status" class="list-status" role="status"></p>
+        <div id="diary-list"></div>
+      </div>
+
+      <!-- Ein Eintrag (#tagebuch/<ID>): Datum und Titel, darunter aufklappbare Bausteine (alle optional) -->
+      <div id="diary-detail" hidden>
+        <a href="#tagebuch" class="back-link">← Tagebuch</a>
+        <p id="diary-entry-status" class="list-status" role="status"></p>
+        <form id="diary-form" autocomplete="off" hidden>
+          <label class="field">Datum
+            <input type="date" id="diary-date" required>
+          </label>
+          <label class="field">Titel
+            <input type="text" id="diary-title" maxlength="80" required>
+          </label>
+
+          <details id="diary-block-place" class="diary-block">
+            <summary>Ort / Event <span class="diary-block-value"></span></summary>
+            <label class="field">Ort / Event (z. B. „Store-Turnier, Spielwiese“)
+              <input type="text" id="diary-place" maxlength="80">
+            </label>
+          </details>
+
+          <details id="diary-block-deck" class="diary-block">
+            <summary>Deck <span class="diary-block-value"></span></summary>
+            <label class="field">Gespieltes Deck
+              <select id="diary-deck"></select>
+            </label>
+            <p id="diary-deck-hint" class="hint"></p>
+            <!-- Eingefrorener Stand des Decks (baut diaryView.js) -->
+            <div id="diary-snapshot" class="diary-snapshot"></div>
+          </details>
+
+          <details id="diary-block-matches" class="diary-block">
+            <summary>Matches <span class="diary-block-value"></span></summary>
+            <ul id="diary-matches" class="diary-matches"></ul>
+            <div class="diary-match-add">
+              <button type="button" class="button button-secondary" data-add-result="win">+ Sieg</button>
+              <button type="button" class="button button-secondary" data-add-result="loss">+ Niederlage</button>
+              <button type="button" class="button button-secondary" data-add-result="draw">+ Unentsch.</button>
+            </div>
+          </details>
+
+          <details id="diary-block-placement" class="diary-block">
+            <summary>Platzierung <span class="diary-block-value"></span></summary>
+            <label class="field">Platzierung (z. B. „3. von 16“)
+              <input type="text" id="diary-placement" maxlength="40">
+            </label>
+          </details>
+
+          <details id="diary-block-source" class="diary-block">
+            <summary>Kauf / Herkunft <span class="diary-block-value"></span></summary>
+            <p class="hint">Z. B. ein Booster-Display. Die Quelle kannst du beim Erfassen der Karten als Herkunft wählen.</p>
+            <label class="field">Quelle
+              <select id="diary-source"></select>
+            </label>
+            <p id="diary-source-info" class="hint"></p>
+            <!-- Neue Quelle direkt hier anlegen; das Datum kommt aus dem Eintrag -->
+            <div id="diary-source-new" class="diary-source-new">
+              <p class="diary-subtitle">Oder neue Quelle anlegen</p>
+              <label class="field">Art (z. B. Booster-Display, Precon-Deck, Tausch)
+                <input type="text" id="diary-source-kind" maxlength="40" list="diary-source-kind-options">
+              </label>
+              <datalist id="diary-source-kind-options"></datalist>
+              <label class="field">Name
+                <input type="text" id="diary-source-name" maxlength="60">
+              </label>
+              <label class="field">Set (optional)
+                <select id="diary-source-set"></select>
+              </label>
+              <button type="button" id="diary-source-create" class="button button-secondary">Quelle anlegen und verknüpfen</button>
+              <p id="diary-source-message" class="message" role="status"></p>
+            </div>
+          </details>
+
+          <details id="diary-block-note" class="diary-block">
+            <summary>Notiz <span class="diary-block-value"></span></summary>
+            <label class="field">Notiz
+              <textarea id="diary-note" maxlength="4000" rows="4"></textarea>
+            </label>
+          </details>
+
+          <button type="submit" id="diary-save-button" class="button">Speichern</button>
+          <p id="diary-save-message" class="message" role="status"></p>
+        </form>
+        <button type="button" id="diary-delete-button" class="button button-danger" hidden>Eintrag löschen</button>
+        <p id="diary-delete-message" class="message" role="status"></p>
+      </div>
+    </section>
+
     <section id="view-freunde" data-title="Freunde" hidden>
       <p id="friends-status" class="list-status" role="status"></p>
 
@@ -348,6 +451,11 @@
         <h2 id="friend-decks-title" class="friend-section-title">Decks</h2>
         <p id="friend-decks-status" class="list-status" role="status"></p>
         <ul id="friend-deck-list" class="deck-list"></ul>
+
+        <!-- Tagebuch des Freundes (nur lesen, Einträge aufklappbar) -->
+        <h2 id="friend-diary-title" class="friend-section-title">Tagebuch</h2>
+        <p id="friend-diary-status" class="list-status" role="status"></p>
+        <div id="friend-diary-list"></div>
 
         <h2 class="friend-section-title">Sammlung</h2>
         <div class="search-controls">
@@ -492,7 +600,7 @@
 
       <div class="panel">
         <h2>Sammlung und Decks sichern</h2>
-        <p>Speichert deine Sammlung, deine Decks und deine Quellen als JSON-Datei. Mach das regelmäßig – das ist dein Backup.</p>
+        <p>Speichert deine Sammlung, deine Decks, deine Quellen, deine Schlagworte und dein Tagebuch als JSON-Datei. Mach das regelmäßig – das ist dein Backup.</p>
         <p id="last-export" class="hint"></p>
         <button type="button" id="export-button" class="button">Backup exportieren</button>
         <button type="button" id="import-backup-button" class="button button-secondary">Backup importieren</button>
@@ -516,8 +624,9 @@
     <a href="#suche" data-view="suche">Suche</a>
     <a href="#sammlung" data-view="sammlung">Sammlung</a>
     <a href="#decks" data-view="decks">Decks</a>
+    <a href="#tagebuch" data-view="tagebuch">Tagebuch</a>
     <a href="#freunde" data-view="freunde">Freunde</a>
-    <!-- Kurz "Optionen", damit fünf Punkte nebeneinander passen; die Seite heißt "Einstellungen" -->
+    <!-- Kurz "Optionen", damit sechs Punkte nebeneinander passen; die Seite heißt "Einstellungen" -->
     <a href="#einstellungen" data-view="einstellungen">Optionen</a>
   </nav>
 </body>

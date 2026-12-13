@@ -976,8 +976,8 @@ main {
   min-height: var(--touch);
   color: var(--text-muted);
   text-decoration: none;
-  /* klein genug, dass fünf Punkte auch auf schmale Handys passen */
-  font-size: 0.8rem;
+  /* klein genug, dass sechs Punkte auch auf schmale Handys passen */
+  font-size: 0.75rem;
 }
 
 /* Aktive Ansicht hervorheben (app.js setzt aria-current="page") */
@@ -1864,4 +1864,310 @@ a.button {
   margin: 0 0 12px;
   color: var(--text-muted);
   font-size: 0.85rem;
+}
+
+/* ===== Tagebuch ===== */
+
+/* Schnell-Eintrag: Datum und Titel nebeneinander */
+.diary-quick-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.diary-quick-row input {
+  min-width: 0;
+  min-height: var(--touch);
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+}
+
+/* Datum so schmal wie möglich, der Titel bekommt den Rest */
+.diary-quick-row input[type="date"] {
+  flex: 0 0 9.5rem;
+}
+
+.diary-quick-row input[type="text"] {
+  flex: 1;
+}
+
+/* Monatsüberschrift: "Dezember 2026" */
+.diary-month-title {
+  margin: 20px 0 4px;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.diary-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Ganze Zeile antippbar */
+.diary-link {
+  display: block;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+/* Bei aufklappbaren Einträgen (Freunde) kein Dreieck vor der Zeile */
+.diary-item-details > summary {
+  list-style: none;
+}
+
+.diary-item-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.diary-item-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* Links groß der Tag, darunter der Wochentag */
+.diary-day {
+  display: flex;
+  flex: 0 0 2.5rem;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.1;
+}
+
+.diary-day-number {
+  font-size: 1.4rem;
+  font-weight: 600;
+}
+
+.diary-weekday {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.diary-item-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.diary-item-title {
+  overflow-wrap: anywhere;
+}
+
+.diary-item-meta {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+/* Bilanz rechts, z. B. "2–1" */
+.diary-record {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.diary-record.ok {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.diary-record.problem {
+  border-color: var(--error);
+  color: var(--error);
+}
+
+/* Bausteine eines Eintrags: aufklappbar, Überschrift groß genug zum Antippen */
+.diary-block {
+  margin-top: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.diary-block > summary {
+  padding: 12px 0;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.diary-block[open] {
+  padding-bottom: 12px;
+}
+
+/* Wert neben der Überschrift, z. B. "Matches · 2–1" */
+.diary-block-value {
+  color: var(--text-muted);
+}
+
+.diary-block .hint,
+.diary-entry-body .hint {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+/* Matches: Nummer, S/N/U-Knöpfe, Gegner, Entfernen */
+.diary-matches {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.diary-match {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+}
+
+.diary-match-number {
+  flex: 0 0 1.5rem;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.diary-result-buttons {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.diary-result {
+  width: 40px;
+  min-height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.diary-result-win[aria-pressed="true"] {
+  border-color: var(--success);
+  background: var(--success);
+  color: #1c1a17;
+}
+
+.diary-result-loss[aria-pressed="true"] {
+  border-color: var(--error);
+  background: var(--error);
+  color: #1c1a17;
+}
+
+.diary-result-draw[aria-pressed="true"] {
+  border-color: var(--text-muted);
+  background: var(--text-muted);
+  color: #1c1a17;
+}
+
+.diary-opponent {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+}
+
+.diary-match-remove {
+  flex-shrink: 0;
+  width: 40px;
+  min-height: 40px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+/* Drei Knöpfe "+ Sieg", "+ Niederlage", "+ Unentsch." nebeneinander */
+.diary-match-add {
+  display: flex;
+  gap: 6px;
+}
+
+.diary-match-add .button {
+  flex: 1;
+  padding: 0 4px;
+  font-size: 0.85rem;
+}
+
+/* Eingefrorener Deck-Stand */
+.diary-snapshot-info {
+  margin: 8px 0 0;
+  font-size: 0.9rem;
+}
+
+.diary-snapshot-details > summary {
+  padding: 12px 0 4px;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.diary-snapshot-list {
+  margin: 4px 0 0;
+  padding-left: 1.2rem;
+  font-size: 0.9rem;
+}
+
+/* Neue Quelle anlegen (im Baustein "Kauf / Herkunft") */
+.diary-source-new {
+  margin-top: 12px;
+  padding: 0 12px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.diary-subtitle {
+  margin: 12px 0 0;
+  font-weight: 600;
+}
+
+/* Eintrag eines Freundes, aufgeklappt */
+.diary-entry-body {
+  padding: 4px 0 12px 3.25rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.9rem;
+}
+
+.diary-entry-body p {
+  margin: 4px 0 0;
+}
+
+.diary-entry-label {
+  color: var(--text-muted);
+}
+
+.diary-match-readonly {
+  margin: 2px 0 0;
+  padding-left: 1.4rem;
+}
+
+.diary-match-readonly .diary-result-win {
+  color: var(--success);
+}
+
+.diary-match-readonly .diary-result-loss {
+  color: var(--error);
 }

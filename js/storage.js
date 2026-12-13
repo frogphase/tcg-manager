@@ -14,12 +14,13 @@ import { getActiveUser } from './auth.js';
 import * as remote from './remoteStore.js';
 import {
   planPull, planDuplicateMerge, planLocalUpload, planLocalDeckUpload, planLocalSourceUpload,
-  planOrphanSourceFix, planTagMerge, planLocalTagUpload, markChanged, toServerRow, fromServerRow, MAX_QUANTITY,
-  COLLECTION_TABLE, DECKS_TABLE, SOURCES_TABLE, CARD_TAGS_TABLE,
+  planOrphanSourceFix, planTagMerge, planLocalTagUpload, planLocalDiaryUpload, markChanged, toServerRow,
+  fromServerRow, MAX_QUANTITY, COLLECTION_TABLE, DECKS_TABLE, SOURCES_TABLE, CARD_TAGS_TABLE, DIARY_TABLE,
 } from './logic/sync.js';
 import { normalizeDeckCards, MAX_DECK_NAME_LENGTH, MAX_DECK_NOTE_LENGTH } from './logic/decks.js';
 import { cleanSourceFields, planQuantityChange, planAssignUnknown } from './logic/sources.js';
 import { cleanTags } from './logic/tags.js';
+import { cleanDiaryFields, makeDeckSnapshot } from './logic/diary.js';
 
 const DB_NAME = 'sorcery-manager';
 // Bei jeder Änderung am Aufbau der Datenbank (neuer Store, neuer Index) wird die Version erhöht
@@ -27,7 +28,8 @@ const DB_NAME = 'sorcery-manager';
 // Version 2: Store "decks"
 // Version 3: Store "sources" (Herkunft der Karten), Index source_id in "collection"
 // Version 4: Store "card_tags" (eigene Schlagworte pro Karte)
-const DB_VERSION = 4;
+// Version 5: Store "diary" (Tagebuch)
+const DB_VERSION = 5;
 
 // Die geöffnete Datenbank merken, damit sie nur einmal geöffnet wird.
 let dbPromise = null;
@@ -73,6 +75,11 @@ function getDB() {
           const cardTags = db.createObjectStore('card_tags', { keyPath: 'id' });
           cardTags.createIndex('user_id', 'user_id');
           cardTags.createIndex('card_id', 'card_id');
+        }
+        if (oldVersion < 5) {
+          // Tagebuch: ein Datensatz pro Eintrag. Schlüssel = eigene UUID.
+          const diary = db.createObjectStore('diary', { keyPath: 'id' });
+          diary.createIndex('user_id', 'user_id');
         }
       },
       // Eine andere geöffnete Seite der App hat noch die alte Version offen und blockiert
@@ -298,7 +305,7 @@ async function applyQuantityChanges(tx, printingId, plan) {
 // neuen IDs ihrer Quellen. Ein Verweis auf eine Quelle, die nicht dabei ist, wird zu
 // "Herkunft unbekannt".
 // Läuft in EINER Transaktion: Entweder klappt alles, oder alles bleibt, wie es war.
-export async function replaceCollection(entries, decks = null, sources = null, cardTags = null) {
+export async function replaceCollection(entries, decks = null, sources = null, cardTags = null, diary = null) {
   const userId = currentUserId();
   const synced = isSynced(userId);
   const now = new Date().toISOString();
@@ -307,6 +314,7 @@ export async function replaceCollection(entries, decks = null, sources = null, c
   const storeNames = ['collection', 'sources'];
   if (decks !== null) storeNames.push('decks');
   if (cardTags !== null) storeNames.push('card_tags');
+  if (diary !== null) storeNames.push('diary');
   const tx = db.transaction(storeNames, 'readwrite');
 
   const operations = [];
@@ -348,8 +356,17 @@ export async function replaceCollection(entries, decks = null, sources = null, c
       source_id: sourceIds.get(entry.source_id) ?? null,
     }));
     await replaceIn(tx.objectStore('collection'), withSources);
-    if (decks !== null) await replaceIn(tx.objectStore('decks'), decks);
+    const deckIds = decks !== null ? await replaceIn(tx.objectStore('decks'), decks) : new Map();
     if (cardTags !== null) await replaceIn(tx.objectStore('card_tags'), cardTags);
+    // Tagebuch nach den Decks: Die Einträge zeigen auf die (evtl. neuen) Deck-IDs.
+    // Ein Deck, das es im Backup nicht gibt, bleibt nur als Deck-Stand im Eintrag.
+    if (diary !== null) {
+      await replaceIn(tx.objectStore('diary'), diary.map((entry) => ({
+        ...entry,
+        deck_id: deckIds.get(entry.deck_id) ?? null,
+        source_id: sourceIds.get(entry.source_id) ?? null,
+      })));
+    }
   } catch (error) {
     // Sofort geworfene Fehler brechen die Transaktion nicht von selbst ab (siehe saveCardData)
     try { tx.abort(); } catch { /* war schon beendet */ }
@@ -524,9 +541,10 @@ export async function deleteSource(sourceId) {
   const synced = isSynced(userId);
   const now = new Date().toISOString();
   const db = await getDB();
-  const tx = db.transaction(['sources', 'collection'], 'readwrite');
+  const tx = db.transaction(['sources', 'collection', 'diary'], 'readwrite');
   const sources = tx.objectStore('sources');
   const collection = tx.objectStore('collection');
+  const diary = tx.objectStore('diary');
 
   try {
     const source = await sources.get(sourceId);
@@ -537,6 +555,12 @@ export async function deleteSource(sourceId) {
         const changed = { ...entry, source_id: null, updated_at: now };
         // Gelöschte, noch nicht hochgeladene Einträge bleiben gelöscht
         await collection.put(synced && !entry.deleted ? markChanged(changed, now) : changed);
+      }
+      // Tagebuch-Einträge zu dieser Quelle bleiben, nur die Verknüpfung fällt weg
+      const linked = (await diary.index('user_id').getAll(userId)).filter((e) => e.source_id === sourceId);
+      for (const entry of linked) {
+        const changed = { ...entry, source_id: null, updated_at: now };
+        await diary.put(synced && !entry.deleted ? markChanged(changed, now) : changed);
       }
       if (synced) {
         await sources.put(markChanged({ ...source, deleted: true }, now));
@@ -631,6 +655,129 @@ export async function setCardTags(cardId, tags) {
     await tx.done;
     if (synced) requestSync();
     return cleaned;
+  } catch (error) {
+    tx.done.catch(() => {});
+    throw error;
+  }
+}
+
+// ===== Tagebuch =====
+// Ein Eintrag: siehe logic/diary.js. Angemeldet wird das Tagebuch wie Decks abgeglichen.
+
+// Alle Tagebuch-Einträge des aktuellen Nutzers (ohne gelöschte, die noch hochgeladen werden).
+export async function getDiaryEntries() {
+  const db = await getDB();
+  const entries = await db.getAllFromIndex('diary', 'user_id', currentUserId());
+  return entries.filter((entry) => !entry.deleted);
+}
+
+// Ein Eintrag des aktuellen Nutzers oder null.
+export async function getDiaryEntry(entryId) {
+  const db = await getDB();
+  const entry = await db.get('diary', entryId);
+  return entry && !entry.deleted && entry.user_id === currentUserId() ? entry : null;
+}
+
+// Deck-Verweis und eingefrorenen Stand setzen. Liest das Deck in derselben Transaktion.
+// deckId = null: kein Deck. Liefert { deck_id, deck_snapshot }.
+async function deckFieldsFor(tx, deckId, userId, now) {
+  if (!deckId) return { deck_id: null, deck_snapshot: null };
+  const deck = await tx.objectStore('decks').get(deckId);
+  if (!deck || deck.deleted || deck.user_id !== userId) {
+    throw new Error('Das Deck wurde nicht gefunden.');
+  }
+  return { deck_id: deck.id, deck_snapshot: makeDeckSnapshot(deck, now) };
+}
+
+// Prüft, ob die Quelle (Kauf / Herkunft) existiert und dem Nutzer gehört. Liefert die ID oder null.
+async function checkSourceId(tx, sourceId, userId) {
+  if (!sourceId) return null;
+  const source = await tx.objectStore('sources').get(sourceId);
+  if (!source || source.deleted || source.user_id !== userId) {
+    throw new Error('Die Quelle wurde nicht gefunden.');
+  }
+  return source.id;
+}
+
+// Legt einen Eintrag an. fields: entry_date und title (Pflicht), optional place, placement,
+// note, matches, source_id (Kauf / Herkunft) und deck_id (dann wird der aktuelle Stand
+// des Decks eingefroren).
+export async function createDiaryEntry(fields) {
+  const userId = currentUserId();
+  const now = new Date().toISOString();
+  const cleaned = cleanDiaryFields(fields);
+  const db = await getDB();
+  const tx = db.transaction(['diary', 'decks', 'sources'], 'readwrite');
+  try {
+    const entry = {
+      id: crypto.randomUUID(),
+      user_id: userId,
+      ...cleaned,
+      ...(await deckFieldsFor(tx, fields.deck_id ?? null, userId, now)),
+      source_id: await checkSourceId(tx, fields.source_id ?? null, userId),
+      created_at: now,
+      updated_at: now,
+    };
+    const saved = isSynced(userId) ? markChanged(entry, now) : entry;
+    await tx.objectStore('diary').add(saved);
+    await tx.done;
+    if (isSynced(userId)) requestSync();
+    return saved;
+  } catch (error) {
+    tx.done.catch(() => {});
+    throw error;
+  }
+}
+
+// Ändert einen Eintrag. fields wie bei createDiaryEntry (alle Felder, wie im Formular).
+// Der Deck-Stand wird nur neu eingefroren, wenn sich das Deck ändert oder
+// options.refreshDeck gesetzt ist ("Mit aktuellem Deck-Stand ersetzen").
+// Sonst bleibt der Stand von damals – auch wenn das Deck inzwischen gelöscht ist.
+export async function updateDiaryEntry(entryId, fields, options = {}) {
+  const userId = currentUserId();
+  const now = new Date().toISOString();
+  const cleaned = cleanDiaryFields(fields);
+  const db = await getDB();
+  const tx = db.transaction(['diary', 'decks', 'sources'], 'readwrite');
+  try {
+    const store = tx.objectStore('diary');
+    const entry = await store.get(entryId);
+    if (!entry || entry.deleted || entry.user_id !== userId) {
+      throw new Error('Der Eintrag wurde nicht gefunden.');
+    }
+    const deckId = fields.deck_id ?? null;
+    const deckFields = deckId !== entry.deck_id || options.refreshDeck
+      ? await deckFieldsFor(tx, deckId, userId, now)
+      : { deck_id: entry.deck_id, deck_snapshot: entry.deck_snapshot };
+    const sourceId = await checkSourceId(tx, fields.source_id ?? null, userId);
+    const updated = { ...entry, ...cleaned, ...deckFields, source_id: sourceId, updated_at: now };
+    const saved = isSynced(userId) ? markChanged(updated, now) : updated;
+    await store.put(saved);
+    await tx.done;
+    if (isSynced(userId)) requestSync();
+    return saved;
+  } catch (error) {
+    tx.done.catch(() => {});
+    throw error;
+  }
+}
+
+// Löscht einen Eintrag. Angemeldet wird er erst als gelöscht markiert, bis der Server Bescheid weiß.
+export async function deleteDiaryEntry(entryId) {
+  const userId = currentUserId();
+  const db = await getDB();
+  const tx = db.transaction('diary', 'readwrite');
+  try {
+    const entry = await tx.store.get(entryId);
+    if (entry && entry.user_id === userId && !entry.deleted) {
+      if (isSynced(userId)) {
+        await tx.store.put(markChanged({ ...entry, deleted: true }, new Date().toISOString()));
+      } else {
+        await tx.store.delete(entryId);
+      }
+    }
+    await tx.done;
+    if (isSynced(userId)) requestSync();
   } catch (error) {
     tx.done.catch(() => {});
     throw error;
@@ -757,6 +904,17 @@ const SYNC_TABLES = [
     // bleiben die Schlagworte vorerst nur auf dem Gerät; der Rest gleicht normal ab.
     optional: true,
   },
+  {
+    store: 'diary',
+    table: DIARY_TABLE,
+    fetch: (userId) => remote.fetchDiary(userId),
+    upsert: (rows) => remote.upsertDiaryRows(rows),
+    remove: (ids) => remote.deleteDiaryRows(ids),
+    changedEvent: 'diary-changed',
+    // Neu mit supabase/005_diary.sql. Fehlt die Tabelle noch, bleibt das Tagebuch vorerst
+    // nur auf dem Gerät.
+    optional: true,
+  },
 ];
 
 let syncTimer = null;
@@ -836,7 +994,7 @@ async function runSync() {
     const changedEvents = [];
     for (const config of SYNC_TABLES) {
       // Vor der Sammlung: Verweise auf nicht mehr vorhandene Quellen lösen (siehe logic/sync.js)
-      if (config.store === 'collection') await fixOrphanSources(user.id);
+      if (config.store === 'collection' || config.store === 'diary') await fixOrphanSources(user.id, config.store);
       try {
         await pushChanges(user.id, config);
         const changed = await pullChanges(user.id, config);
@@ -890,15 +1048,16 @@ async function pushChanges(userId, config) {
 
 // Sammlungseinträge, deren Quelle es nicht mehr gibt, auf "Herkunft unbekannt" setzen.
 // Läuft, nachdem die Quellen abgeglichen sind, und bevor die Sammlung hochgeladen wird.
-async function fixOrphanSources(userId) {
+// storeName = 'collection' oder 'diary' (beide verweisen über source_id auf Quellen).
+async function fixOrphanSources(userId, storeName) {
   const db = await getDB();
-  const tx = db.transaction(['sources', 'collection'], 'readwrite');
+  const tx = db.transaction(['sources', storeName], 'readwrite');
   const sources = await tx.objectStore('sources').index('user_id').getAll(userId);
   const sourceIds = new Set(sources.filter((s) => !s.deleted).map((s) => s.id));
-  const collection = tx.objectStore('collection');
-  const entries = await collection.index('user_id').getAll(userId);
+  const store = tx.objectStore(storeName);
+  const entries = await store.index('user_id').getAll(userId);
   const fixed = planOrphanSourceFix(entries, sourceIds, new Date().toISOString());
-  await finish(tx, fixed.map((entry) => collection.put(entry)));
+  await finish(tx, fixed.map((entry) => store.put(entry)));
 }
 
 // Schritt 2: Stand einer Tabelle vom Server holen und lokal übernehmen.
@@ -999,6 +1158,16 @@ export async function uploadLocalCollection() {
     ...deckPlan.removeIds.map((id) => deckTx.store.delete(id)),
   ]);
 
+  // Tagebuch ohne Konto übernehmen; die Einträge zeigen auf die neuen Deck- und Quellen-IDs
+  const diaryTx = db.transaction('diary', 'readwrite');
+  const localDiary = await diaryTx.store.index('user_id').getAll(LOCAL_USER_ID);
+  const diaryPlan = planLocalDiaryUpload(localDiary, user.id, new Date().toISOString(),
+    () => crypto.randomUUID(), deckPlan.idMap, sourcePlan.idMap);
+  await finish(diaryTx, [
+    ...diaryPlan.put.map((entry) => diaryTx.store.put(entry)),
+    ...diaryPlan.removeIds.map((id) => diaryTx.store.delete(id)),
+  ]);
+
   // Schlagworte ohne Konto übernehmen (pro Karte mit vorhandenen vereinigt, siehe planLocalTagUpload)
   const tagTx = db.transaction('card_tags', 'readwrite');
   const [localTags, userTags] = await Promise.all([
@@ -1015,6 +1184,7 @@ export async function uploadLocalCollection() {
   window.dispatchEvent(new CustomEvent('card-tags-changed', { detail: { source: 'upload' } }));
   window.dispatchEvent(new CustomEvent('collection-changed', { detail: { source: 'upload' } }));
   window.dispatchEvent(new CustomEvent('decks-changed', { detail: { source: 'upload' } }));
+  window.dispatchEvent(new CustomEvent('diary-changed', { detail: { source: 'upload' } }));
   try {
     await syncNow();
     const stillPending = await countPendingChanges();
@@ -1073,4 +1243,19 @@ export async function getFriendDecks(friendId) {
     remote.fetchDecks(friendId),
   ]);
   return { displayName: profile.display_name, decks: rows.map((row) => fromServerRow(row, DECKS_TABLE)) };
+}
+
+// Tagebuch und Name eines Freundes: { displayName, entries }. Nur lesen, braucht Internet.
+// Die Einträge werden bereinigt wie beim Abgleich (DIARY_TABLE.normalize).
+// Hat der Server die Tabelle noch nicht (005_diary.sql fehlt), gibt es einfach kein Tagebuch.
+export async function getFriendDiary(friendId) {
+  requireUser();
+  const [profile, rows] = await Promise.all([
+    remote.fetchProfile(friendId),
+    remote.fetchDiary(friendId).catch((error) => {
+      if (remote.isMissingTableError(error)) return [];
+      throw error;
+    }),
+  ]);
+  return { displayName: profile.display_name, entries: rows.map((row) => fromServerRow(row, DIARY_TABLE)) };
 }

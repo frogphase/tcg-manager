@@ -12,17 +12,20 @@
 //       Version-2-Dateien ändern die Quellen nicht, ihre Karten haben "Herkunft unbekannt".
 //   4 = zusätzlich eigene Schlagworte pro Karte (card_tags). Ältere Dateien ändern die
 //       Schlagworte nicht.
+//   5 = zusätzlich das Tagebuch (diary). Ältere Dateien ändern das Tagebuch nicht.
 
 import {
-  getAllCards, getAllPrintings, getCollection, getDecks, getSources, getCardTags, replaceCollection, setMeta,
+  getAllCards, getAllPrintings, getCollection, getDecks, getSources, getCardTags, getDiaryEntries,
+  replaceCollection, setMeta,
 } from './storage.js';
 import { cleanSourceFields } from './logic/sources.js';
 import { cleanTags } from './logic/tags.js';
+import { cleanDiaryFields, normalizeSnapshot } from './logic/diary.js';
 import { MAX_QUANTITY } from './logic/sync.js';
 import { normalizeDeckCards, MAX_DECK_NAME_LENGTH, MAX_DECK_NOTE_LENGTH } from './logic/decks.js';
 
 const APP_ID = 'sorcery-collection-manager';
-const FORMAT_VERSION = 4;
+const FORMAT_VERSION = 5;
 
 // Dieselben Grenzen wie in der Online-Datenbank (supabase/schema.sql). Ein Eintrag darüber
 // würde beim Hochladen abgelehnt und den Abgleich blockieren.
@@ -35,7 +38,8 @@ const MAX_PRINTING_ID_LENGTH = 100;
 // Baut das Backup-Objekt (reine Funktion).
 // printing_slug und card_name sind Zusatzinfos: lesbar für Menschen und Reserveschlüssel,
 // falls die API einmal neue IDs vergibt.
-export function buildBackup({ collection, decks, sources = [], cardTags = [], printings, cards }, now = new Date()) {
+export function buildBackup({ collection, decks, sources = [], cardTags = [], diary = [], printings, cards },
+  now = new Date()) {
   const printingById = new Map(printings.map((p) => [p.id, p]));
   const cardById = new Map(cards.map((c) => [c.id, c]));
   const sourceById = new Map(sources.map((s) => [s.id, s]));
@@ -74,6 +78,21 @@ export function buildBackup({ collection, decks, sources = [], cardTags = [], pr
       card_name: cardById.get(row.card_id)?.name ?? null,
       tags: row.tags,
     })),
+    // Tagebuch: nur die eigenen Felder, ohne user_id und Abgleich-Felder
+    diary: diary.map((entry) => ({
+      id: entry.id,
+      entry_date: entry.entry_date,
+      title: entry.title,
+      place: entry.place,
+      deck_id: entry.deck_id,
+      deck_snapshot: entry.deck_snapshot,
+      matches: entry.matches,
+      source_id: entry.source_id ?? null,
+      placement: entry.placement,
+      note: entry.note,
+      created_at: entry.created_at,
+      updated_at: entry.updated_at,
+    })),
     // Nur die eigenen Felder, ohne user_id und Abgleich-Felder
     decks: decks.map((deck) => ({
       id: deck.id,
@@ -93,11 +112,11 @@ export function buildBackup({ collection, decks, sources = [], cardTags = [], pr
 
 // Erzeugt den Inhalt der Backup-Datei. Liefert { text, filename, copies, deckCount }.
 export async function exportBackup() {
-  const [collection, decks, sources, cardTags, printings, cards] = await Promise.all(
-    [getCollection(), getDecks(), getSources(), getCardTags(), getAllPrintings(), getAllCards()]);
+  const [collection, decks, sources, cardTags, diary, printings, cards] = await Promise.all(
+    [getCollection(), getDecks(), getSources(), getCardTags(), getDiaryEntries(), getAllPrintings(), getAllCards()]);
 
   const now = new Date();
-  const backup = buildBackup({ collection, decks, sources, cardTags, printings, cards }, now);
+  const backup = buildBackup({ collection, decks, sources, cardTags, diary, printings, cards }, now);
   const date = now.toISOString().slice(0, 10); // "2026-12-05"
 
   await setMeta('lastExportAt', now.toISOString());
@@ -109,6 +128,7 @@ export async function exportBackup() {
     copies: collection.reduce((sum, e) => sum + e.quantity, 0),
     deckCount: decks.length,
     sourceCount: sources.length,
+    diaryCount: diary.length,
   };
 }
 
@@ -124,7 +144,8 @@ const isNonEmptyString = (value) => typeof value === 'string' && value.trim() !=
 // Sonst: { entries, invalidCount, unknownCount, remappedCount, copies, exportedAt,
 //          decks (null bei Version 1 = Decks nicht ändern), invalidDeckCount,
 //          sources (null bis Version 2 = Quellen nicht ändern), invalidSourceCount,
-//          cardTags (null bis Version 3 = Schlagworte nicht ändern), invalidTagCount }
+//          cardTags (null bis Version 3 = Schlagworte nicht ändern), invalidTagCount,
+//          diary (null bis Version 4 = Tagebuch nicht ändern), invalidDiaryCount }
 export function parseBackup(text, printings, cards = []) {
   let data;
   try {
@@ -156,6 +177,10 @@ export function parseBackup(text, printings, cards = []) {
   // Ab Version 4 gehören die Schlagworte dazu
   if (data.format_version >= 4 && !Array.isArray(data.card_tags)) {
     throw new Error('Die Backup-Datei enthält keine Schlagworte.');
+  }
+  // Ab Version 5 gehört das Tagebuch dazu
+  if (data.format_version >= 5 && !Array.isArray(data.diary)) {
+    throw new Error('Die Backup-Datei enthält kein Tagebuch.');
   }
   const tagResult = data.format_version >= 4
     ? parseCardTags(data.card_tags, cards)
@@ -232,6 +257,9 @@ export function parseBackup(text, printings, cards = []) {
   const deckResult = data.format_version >= 2
     ? parseDecks(data.decks, cards)
     : { decks: null, invalidDeckCount: 0 };
+  const diaryResult = data.format_version >= 5
+    ? parseDiary(data.diary, new Set(deckResult.decks.map((d) => d.id)), validSourceIds)
+    : { diary: null, invalidDiaryCount: 0 };
 
   return {
     entries,
@@ -243,7 +271,41 @@ export function parseBackup(text, printings, cards = []) {
     ...deckResult,
     ...sourceResult,
     ...tagResult,
+    ...diaryResult,
   };
+}
+
+// Prüft das Tagebuch einer Backup-Datei (reine Funktion), mit denselben Regeln wie in der App
+// (logic/diary.js). Verweise auf Decks und Quellen gelten nur, wenn es sie in derselben Datei
+// gibt; der Deck-Stand im Eintrag bleibt in jedem Fall erhalten.
+// Liefert { diary, invalidDiaryCount }.
+export function parseDiary(rawEntries, deckIds, sourceIds) {
+  const now = new Date().toISOString();
+  const seenIds = new Set();
+  const diary = [];
+  let invalidDiaryCount = 0;
+
+  for (const raw of rawEntries) {
+    let fields;
+    try {
+      fields = cleanDiaryFields(raw ?? {});
+    } catch {
+      invalidDiaryCount++;
+      continue;
+    }
+    const id = isNonEmptyString(raw.id) && !seenIds.has(raw.id) ? raw.id : crypto.randomUUID();
+    seenIds.add(id);
+    diary.push({
+      id,
+      ...fields,
+      deck_id: deckIds.has(raw.deck_id) ? raw.deck_id : null,
+      deck_snapshot: normalizeSnapshot(raw.deck_snapshot),
+      source_id: sourceIds.has(raw.source_id) ? raw.source_id : null,
+      created_at: isNonEmptyString(raw.created_at) ? raw.created_at : now,
+      updated_at: isNonEmptyString(raw.updated_at) ? raw.updated_at : now,
+    });
+  }
+  return { diary, invalidDiaryCount };
 }
 
 // Prüft die Schlagworte einer Backup-Datei (reine Funktion), mit denselben Regeln wie in
@@ -367,8 +429,8 @@ export function parseDecks(rawDecks, cards) {
 // (currentCopies, currentDeckCount).
 export async function prepareImport(file) {
   const text = await file.text();
-  const [printings, cards, collection, decks, sources, cardTags] = await Promise.all(
-    [getAllPrintings(), getAllCards(), getCollection(), getDecks(), getSources(), getCardTags()]);
+  const [printings, cards, collection, decks, sources, cardTags, diary] = await Promise.all(
+    [getAllPrintings(), getAllCards(), getCollection(), getDecks(), getSources(), getCardTags(), getDiaryEntries()]);
   const preview = parseBackup(text, printings, cards);
   return {
     ...preview,
@@ -376,11 +438,12 @@ export async function prepareImport(file) {
     currentDeckCount: decks.length,
     currentSourceCount: sources.length,
     currentTagCardCount: cardTags.length,
+    currentDiaryCount: diary.length,
   };
 }
 
 // Ersetzt die Sammlung, (ab Version 2) die Decks, (ab Version 3) die Quellen und
-// (ab Version 4) die Schlagworte durch die geprüften Daten.
+// (ab Version 4) die Schlagworte und (ab Version 5) das Tagebuch durch die geprüften Daten.
 export async function applyImport(preview) {
-  await replaceCollection(preview.entries, preview.decks, preview.sources, preview.cardTags);
+  await replaceCollection(preview.entries, preview.decks, preview.sources, preview.cardTags, preview.diary);
 }
