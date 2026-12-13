@@ -1,10 +1,11 @@
 // cardList.js – gemeinsamer Baustein für Suche und "Meine Sammlung":
-// eine Kartenzeile, die sich antippen lässt und dann ihre Drucke mit −/+ zeigt.
+// eine Kartenzeile, die sich antippen lässt und dann ihre Schlagworte und Drucke mit −/+ zeigt.
 
 import { changeQuantity } from '../storage.js';
 import { countOwned } from '../logic/stats.js';
 import { imageUrl } from '../cardImages.js';
 import { openImageViewer } from './imageViewer.js';
+import { getTagsOf, tagLineText, renderTagEditor } from './cardTags.js';
 
 // Element mit Klasse und Text erzeugen (Text per textContent → Schutz vor XSS)
 export function make(tag, className, text) {
@@ -121,12 +122,20 @@ export function renderCardItem(entry, options) {
 
   const setLine = make('div', 'card-sets', sets.map((set) => set.name).join(', '));
 
-  header.append(nameRow, details, setLine);
+  // Eigene Schlagworte, z. B. "#removal #early" (unsichtbar, wenn keine)
+  const tagLine = make('div', 'card-tags');
+  const showTagLine = (tags) => {
+    tagLine.textContent = tagLineText(tags);
+    tagLine.hidden = tags.length === 0;
+  };
+  showTagLine(getTagsOf(card.id));
+
+  header.append(nameRow, details, setLine, tagLine);
   header.addEventListener('click', options.onToggle);
 
   item.append(header);
   if (options.isExpanded) {
-    item.append(renderPrintings(entry, badge, options));
+    item.append(renderTagEditor(card.id, showTagLine), renderPrintings(entry, badge, options));
   }
   return item;
 }

@@ -452,6 +452,78 @@ main {
   font-size: 0.85rem;
 }
 
+/* Eigene Schlagworte im Kartenkopf: "#removal #early" */
+.card-tags {
+  color: var(--accent);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+/* ===== Schlagworte bearbeiten (aufgeklappte Karte) ===== */
+.tag-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 0;
+}
+
+.tag-title {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 12px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  color: var(--accent);
+}
+
+/* × zum Entfernen: groß genug zum Antippen */
+.tag-remove {
+  min-width: 40px;
+  min-height: 40px;
+  border: none;
+  background: none;
+  color: inherit;
+  font-size: 1.2rem;
+  cursor: pointer;
+}
+
+.tag-add {
+  display: flex;
+  gap: 8px;
+}
+
+.tag-add input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--touch);
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;   /* verhindert Hineinzoomen auf dem Handy */
+}
+
+.tag-editor .error:empty {
+  display: none;
+}
+
 /* ===== Freunde ===== */
 .friend-list {
   margin: 0;

@@ -7,6 +7,7 @@
 import { getFilterOptions } from '../logic/filter.js';
 import { elementLabel } from './cardList.js';
 import { fillSelect } from './ui.js';
+import { loadCardTags } from './cardTags.js';
 
 // Ein Eintrag pro Auswahlliste:
 //   key     = Name des Kriteriums für filterEntries()
@@ -61,6 +62,16 @@ export function createCardFilters(container, onChange) {
   textInput.addEventListener('input', onChange);
 
   container.replaceChildren(row, textInput);
+
+  // Eigene Schlagworte laden (einmal für alle Ansichten). Sind sie da oder haben sie sich
+  // geändert, Liste neu zeichnen. Ausnahme: Änderung im Bearbeiten-Baustein, während kein
+  // Kartentext gesucht wird. Dann ändert sich die Trefferliste nicht, und die aufgeklappte
+  // Karte bleibt beim Eintippen weiterer Schlagworte offen und im Fokus.
+  loadCardTags();
+  window.addEventListener('card-tags-updated', (event) => {
+    if (event.detail?.source === 'editor' && textInput.value.trim() === '') return;
+    onChange();
+  });
 
   return {
     fill(entries) {
