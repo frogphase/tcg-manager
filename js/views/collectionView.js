@@ -5,14 +5,14 @@
 import {
   getAllCards, getAllPrintings, getCollection, getSources, changeQuantity, moveCopies,
 } from '../storage.js';
-import { buildSearchEntries, filterEntries } from '../logic/filter.js';
+import { buildSearchEntries, searchEntries } from '../logic/filter.js';
 import {
   quantitiesByPrinting, countOwned, totalCopies, countOwnedCards, findUnknownPrintings,
 } from '../logic/stats.js';
 import {
   sortSources, sourceGroups, groupFilterValue, filterBySource, filterSourceId,
 } from '../logic/sources.js';
-import { renderCardItem, make } from './cardList.js';
+import { renderCardItem, make, withTextMatchDivider } from './cardList.js';
 import { fillSelect } from './ui.js';
 import { createCardFilters } from './cardFilters.js';
 import { showSetProgressView, hideSetProgressView, initSetProgressView } from './setProgressView.js';
@@ -240,14 +240,14 @@ function render() {
     return;
   }
 
-  const results = filterEntries(ownedEntries, {
-    query: el('collection-query').value,
+  const { results, nameCount } = searchEntries(ownedEntries, {
+    search: el('collection-query').value,
     ...filters.criteria(),
   });
   const filter = el('collection-source-filter').value;
   const shown = results.slice(0, visibleLimit);
 
-  el('collection-results').replaceChildren(...shown.map((entry) =>
+  el('collection-results').replaceChildren(...withTextMatchDivider(shown.map((entry) =>
     renderCardItem(entry, {
       quantities,
       isExpanded: entry.card.id === expandedCardId,
@@ -263,7 +263,7 @@ function render() {
       changeFn: changeFromCollection,
       renderExtra: renderSourceBreakdown,
     })
-  ));
+  ), nameCount, results.length));
 
   showStatus(results.length === 0 ? 'Keine Karte in deiner Sammlung passt zum Suchbegriff oder Filter.' : '');
 

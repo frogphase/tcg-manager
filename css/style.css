@@ -1582,3 +1582,15 @@ a.button {
   color: var(--accent);
   white-space: nowrap;
 }
+
+/* Trennzeile in Trefferlisten: darunter Karten, die nicht über den Namen,
+   sondern über Kartentext oder Schlagworte gefunden wurden */
+.list-divider {
+  list-style: none;
+  margin: 16px 0 4px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--accent);
+  color: var(--accent);
+  font-size: 0.9rem;
+  font-weight: 600;
+}

@@ -23,6 +23,22 @@ export const elementLabel = (element) => ELEMENT_LABELS[element] ?? element;
 export const productLabel = (product) => product?.replace(/([a-z])([A-Z])/g, '$1 $2');
 
 // Zweite Zeile einer Karte: Typ · Seltenheit · Element(e) · Kosten (nur was vorhanden ist)
+// Trennzeile in einer Trefferliste: Ab hier wurde die Karte nicht über den Namen gefunden,
+// sondern über Kartentext oder Schlagworte (siehe searchEntries in logic/filter.js)
+export function renderTextMatchDivider(count) {
+  const item = make('li', 'list-divider',
+    `Im Kartentext oder Schlagwort gefunden (${count.toLocaleString('de-DE')})`);
+  item.setAttribute('role', 'separator');
+  return item;
+}
+
+// Baut die Listeneinträge für die sichtbaren Treffer und setzt die Trennzeile an die
+// richtige Stelle. shown = sichtbare Treffer, nameCount/total aus searchEntries.
+export function withTextMatchDivider(items, nameCount, total) {
+  if (nameCount >= total || nameCount >= items.length) return items;
+  return [...items.slice(0, nameCount), renderTextMatchDivider(total - nameCount), ...items.slice(nameCount)];
+}
+
 export function cardDetailsText(card) {
   return [
     card.type,

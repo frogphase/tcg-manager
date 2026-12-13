@@ -92,15 +92,18 @@ export function getFilterOptions(entries) {
 }
 
 // Filtert die Einträge. Leere Kriterien ('' oder undefined) bedeuten "alle".
-//   criteria = { query, text, setCode, rarity, element, category, type, tagsByCard }
-//   query = Teil des Kartennamens
+//   criteria = { query, search, text, setCode, rarity, element, category, type, tagsByCard }
+//   query  = Teil des Kartennamens
+//   search = gemeinsames Suchfeld: Wörter, die alle im Namen, im Kartentext oder in den
+//            Schlagworten vorkommen müssen (Reihenfolge der Treffer: siehe searchEntries)
 //   text  = Wörter aus dem Kartentext, getrennt durch Leerzeichen oder Komma; jedes Wort muss
 //           vorkommen, egal in welcher Reihenfolge (z. B. "minion submerge" oder "submerge, water").
 //           Gesucht wird auch in den eigenen Schlagworten der Karte.
 //   tagsByCard = Map card_id → eigene Schlagworte (optional)
 export function filterEntries(entries, criteria) {
   const query = normalizeText(criteria.query ?? '');
-  const words = normalizeText(criteria.text ?? '').split(/[\s,]+/).filter(Boolean);
+  const words = splitSearchWords(criteria.text);
+  const searchWords = splitSearchWords(criteria.search);
   const { setCode, rarity, element, category, type, tagsByCard } = criteria;
   // Kartentext plus eigene Schlagworte, in die bei der Suche geschaut wird
   const textOf = (entry) => {
@@ -111,10 +114,36 @@ export function filterEntries(entries, criteria) {
   return entries.filter((entry) =>
     (!query || entry.searchName.includes(query)) &&
     (words.length === 0 || words.every((word) => textOf(entry).includes(word))) &&
+    (searchWords.length === 0 ||
+      searchWords.every((word) => entry.searchName.includes(word) || textOf(entry).includes(word))) &&
     (!setCode || entry.setCodes.has(setCode)) &&
     (!rarity || entry.card.rarity === rarity) &&
     (!element || entry.card.elements.includes(element)) &&
     (!category || entry.card.category === category) &&
     (!type || entry.card.type === type)
   );
+}
+
+// Suchtext in einzelne Wörter zerlegen (getrennt durch Leerzeichen oder Komma)
+function splitSearchWords(text) {
+  return normalizeText(text ?? '').split(/[\s,]+/).filter(Boolean);
+}
+
+// Wie filterEntries, aber für das gemeinsame Suchfeld (criteria.search):
+// Karten, deren NAME alle Suchwörter enthält, kommen zuerst. Danach die Karten, die nur
+// über Kartentext oder Schlagworte gefunden wurden. Innerhalb beider Gruppen bleibt die
+// bisherige Reihenfolge (nach Name).
+// Rückgabe: { results, nameCount } – nameCount = wie viele der results über den Namen passen.
+// Ohne Suchwörter ist nameCount = results.length (keine Trennung nötig).
+export function searchEntries(entries, criteria) {
+  const results = filterEntries(entries, criteria);
+  const words = splitSearchWords(criteria.search);
+  if (words.length === 0) return { results, nameCount: results.length };
+
+  const byName = [];
+  const byText = [];
+  for (const entry of results) {
+    (words.every((word) => entry.searchName.includes(word)) ? byName : byText).push(entry);
+  }
+  return { results: [...byName, ...byText], nameCount: byName.length };
 }

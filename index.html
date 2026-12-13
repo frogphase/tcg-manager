@@ -37,9 +37,9 @@
       <div id="search-panel">
         <div class="search-controls">
           <!-- enterkeyhint: Android-Tastatur zeigt eine Lupe statt "Enter" -->
-          <input type="search" id="search-query" placeholder="Kartenname …"
-                 aria-label="Kartenname" autocomplete="off" enterkeyhint="search">
-          <!-- Filter (Set, Typ, Seltenheit, Element, Kartentext): baut cardFilters.js -->
+          <input type="search" id="search-query" placeholder="Name, Text, Schlagwort …"
+                 aria-label="Suche nach Name, Kartentext oder Schlagwort" autocomplete="off" enterkeyhint="search">
+          <!-- Filter (Set, Typ, Seltenheit, Element): baut cardFilters.js -->
           <div id="search-filters"></div>
         </div>
 
@@ -94,8 +94,8 @@
         <p id="collection-warning" class="error" role="alert" hidden></p>
 
         <div class="search-controls">
-          <input type="search" id="collection-query" placeholder="In meiner Sammlung suchen …"
-                 aria-label="In meiner Sammlung suchen" autocomplete="off" enterkeyhint="search">
+          <input type="search" id="collection-query" placeholder="Name, Text, Schlagwort …"
+                 aria-label="In meiner Sammlung nach Name, Kartentext oder Schlagwort suchen" autocomplete="off" enterkeyhint="search">
           <!-- Dieselben Filter wie in der Suche (cardFilters.js), dazu die Herkunft -->
           <div id="collection-filters"></div>
           <select id="collection-source-filter" aria-label="Herkunft" hidden></select>
@@ -289,9 +289,9 @@
           <!-- Reiter "Hinzufügen": Karten suchen und ins Deck legen -->
           <div id="deck-panel-add" role="tabpanel" aria-labelledby="deck-tab-add" hidden>
             <div class="search-controls">
-              <input type="search" id="deck-add-query" placeholder="Kartenname …"
-                     aria-label="Kartenname" autocomplete="off" enterkeyhint="search">
-              <!-- Dieselben Filter wie in der Suche (Set, Typ, Seltenheit, Element, Kartentext): baut cardFilters.js -->
+              <input type="search" id="deck-add-query" placeholder="Name, Text, Schlagwort …"
+                     aria-label="Suche nach Name, Kartentext oder Schlagwort" autocomplete="off" enterkeyhint="search">
+              <!-- Dieselben Filter wie in der Suche (Set, Typ, Seltenheit, Element): baut cardFilters.js -->
               <div id="deck-add-filters"></div>
             </div>
             <p id="deck-add-status" class="list-status" role="status"></p>

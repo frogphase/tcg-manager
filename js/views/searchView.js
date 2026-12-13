@@ -3,9 +3,9 @@
 // Daten kommen nur über storage.js, Filtern/Sortieren/Zählen nur über logic/.
 
 import { getAllCards, getAllPrintings, getCollection } from '../storage.js';
-import { buildSearchEntries, filterEntries } from '../logic/filter.js';
+import { buildSearchEntries, searchEntries } from '../logic/filter.js';
 import { quantitiesByPrinting } from '../logic/stats.js';
-import { renderCardItem, make } from './cardList.js';
+import { renderCardItem, make, withTextMatchDivider } from './cardList.js';
 import { createCardFilters } from './cardFilters.js';
 import { initQuickAddView, showQuickAddView } from './quickAddView.js';
 
@@ -64,13 +64,13 @@ async function reloadQuantities() {
 // ===== Ergebnisliste =====
 
 function render() {
-  const results = filterEntries(entries, {
-    query: el('search-query').value,
+  const { results, nameCount } = searchEntries(entries, {
+    search: el('search-query').value,
     ...filters.criteria(),
   });
 
   const shown = results.slice(0, visibleLimit);
-  el('search-results').replaceChildren(...shown.map((entry) =>
+  el('search-results').replaceChildren(...withTextMatchDivider(shown.map((entry) =>
     renderCardItem(entry, {
       quantities,
       isExpanded: entry.card.id === expandedCardId,
@@ -80,7 +80,7 @@ function render() {
       },
       source: 'search',
     })
-  ));
+  ), nameCount, results.length));
 
   if (results.length === 0) {
     showStatus('Keine Karte gefunden. Suchbegriff oder Filter ändern.');

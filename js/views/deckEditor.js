@@ -7,13 +7,13 @@
 // (setEditorState) und meldet jede Änderung der Kartenliste über onCardsChange zurück.
 // deckView.js speichert dann und ruft setEditorState mit dem neuen Stand auf.
 
-import { filterEntries } from '../logic/filter.js';
+import { searchEntries } from '../logic/filter.js';
 import {
   groupDeckCards, changeDeckCard, moveDeckCard, moveTarget, canAddCopy, copyLimit,
   copiesInDeck, defaultSection, missingCards, SECTION_LABELS,
 } from '../logic/decks.js';
 import { compareText } from '../logic/sort.js';
-import { make, cardDetailsText } from './cardList.js';
+import { make, cardDetailsText, withTextMatchDivider } from './cardList.js';
 import { showMessage } from './ui.js';
 import { copyDeckList } from './deckParts.js';
 import { createCardFilters } from './cardFilters.js';
@@ -166,12 +166,13 @@ function renderAddTab() {
     return;
   }
 
-  const results = filterEntries(state.entries, {
-    query: el('deck-add-query').value,
+  const { results, nameCount } = searchEntries(state.entries, {
+    search: el('deck-add-query').value,
     ...filters.criteria(),
   });
   const shown = results.slice(0, addLimit);
-  el('deck-add-results').replaceChildren(...shown.map((entry) => renderAddRow(entry.card)));
+  el('deck-add-results').replaceChildren(
+    ...withTextMatchDivider(shown.map((entry) => renderAddRow(entry.card)), nameCount, results.length));
 
   status.className = 'list-status';
   status.textContent = results.length === 0 ? 'Keine Karte gefunden. Suchbegriff oder Filter ändern.'

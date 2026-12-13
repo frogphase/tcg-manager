@@ -1,5 +1,6 @@
-// cardFilters.js – gemeinsame Filter für Kartenlisten: Auswahllisten (Set, Typ, Seltenheit, Element)
-// und ein Suchfeld für den Kartentext (Regeltext, Keywords wie "submerge", Untertypen, eigene Schlagworte).
+// cardFilters.js – gemeinsame Filter für Kartenlisten: Auswahllisten (Set, Typ, Seltenheit, Element).
+// Name, Kartentext und Schlagworte sucht das gemeinsame Suchfeld der Ansicht (queryInput),
+// siehe searchEntries in logic/filter.js.
 // Wird von "Suche → Suchen", "Sammlung → Karten" und "Deck → Hinzufügen" benutzt, damit alle
 // dieselben Filter haben. Ein neuer Filter kommt nur hier in die Liste FILTERS.
 // Die Filter sind einklappbar: Neben dem Namensfeld steht ein Knopf "Filter (2)", der zeigt,
@@ -38,13 +39,13 @@ const FILTERS = [
 // Baut die Filter in den Platzhalter container.
 // onChange wird bei jeder geänderten Auswahl und jeder Eingabe im Textfeld aufgerufen.
 // options:
-//   queryInput – das Namensfeld der Ansicht; der Knopf "Filter" kommt rechts daneben
+//   queryInput – das Suchfeld der Ansicht; der Knopf "Filter" kommt rechts daneben
 //   extras     – weitere Auswahllisten der Ansicht (z. B. Herkunft in der Sammlung). Sie wandern
 //                mit in den einklappbaren Bereich und zählen mit. Ihre eigenen "change"-Listener
 //                bleiben in der Ansicht; "Zurücksetzen" löst bei ihnen ein "change" aus.
 // Rückgabe:
 //   fill(entries)  – Auswahllisten aus diesen Karten füllen (bisherige Auswahl bleibt, falls möglich)
-//   criteria()     – gewählte Werte, z. B. { setCode: 'ALP', rarity: '', element: 'fire', text: 'submerge' }
+//   criteria()     – gewählte Werte, z. B. { setCode: 'ALP', rarity: '', element: 'fire', tagsByCard }
 //   isActive()     – ist mindestens ein Filter gesetzt?
 //   reset()        – alle Filter leeren, ohne onChange aufzurufen (z. B. beim Öffnen eines anderen Decks)
 export function createCardFilters(container, onChange, { queryInput = null, extras = [] } = {}) {
@@ -62,18 +63,6 @@ export function createCardFilters(container, onChange, { queryInput = null, extr
     return select;
   });
   row.replaceChildren(...selects);
-
-  // Suche im Kartentext: eigenes Feld, damit die Namenssuche schnell und eindeutig bleibt
-  const textInput = document.createElement('input');
-  textInput.type = 'search';
-  textInput.placeholder = 'Kartentext oder Schlagwort …';
-  textInput.setAttribute('aria-label', 'Im Kartentext suchen');
-  textInput.autocomplete = 'off';
-  textInput.setAttribute('enterkeyhint', 'search');   // Android-Tastatur zeigt eine Lupe
-  textInput.addEventListener('input', () => {
-    updateToggle();
-    onChange();
-  });
 
   // Zusätzliche Auswahllisten der Ansicht: nur die Anzeige auf dem Knopf aktualisieren
   for (const extra of extras) {
@@ -97,7 +86,7 @@ export function createCardFilters(container, onChange, { queryInput = null, extr
   panel.className = 'filter-panel';
   panel.id = `${container.id || 'card'}-filter-panel`;
   panel.hidden = true;
-  panel.append(row, textInput, ...extras, resetButton);
+  panel.append(row, ...extras, resetButton);
   container.replaceChildren(panel);
 
   // Knopf "Filter" neben dem Namensfeld (ohne Namensfeld: über dem Bereich)
@@ -119,10 +108,9 @@ export function createCardFilters(container, onChange, { queryInput = null, extr
     container.prepend(toggle);
   }
 
-  // Wie viele Filter sind gesetzt? (Leere Textfelder und "Alle …" zählen nicht)
+  // Wie viele Filter sind gesetzt? ("Alle …" zählt nicht)
   function activeCount() {
-    return [...selects, ...extras].filter((select) => select.value !== '').length +
-      (textInput.value.trim() !== '' ? 1 : 0);
+    return [...selects, ...extras].filter((select) => select.value !== '').length;
   }
 
   // Beschriftung des Knopfs: "Filter", "Filter (2)"; Pfeil zeigt auf- oder zugeklappt
@@ -136,7 +124,6 @@ export function createCardFilters(container, onChange, { queryInput = null, extr
 
   function reset() {
     [...selects, ...extras].forEach((select) => { select.value = ''; });
-    textInput.value = '';
     updateToggle();
   }
 
@@ -144,11 +131,11 @@ export function createCardFilters(container, onChange, { queryInput = null, extr
 
   // Eigene Schlagworte laden (einmal für alle Ansichten). Sind sie da oder haben sie sich
   // geändert, Liste neu zeichnen. Ausnahme: Änderung im Bearbeiten-Baustein, während kein
-  // Kartentext gesucht wird. Dann ändert sich die Trefferliste nicht, und die aufgeklappte
+  // gesucht wird. Dann ändert sich die Trefferliste nicht, und die aufgeklappte
   // Karte bleibt beim Eintippen weiterer Schlagworte offen und im Fokus.
   loadCardTags();
   window.addEventListener('card-tags-updated', (event) => {
-    if (event.detail?.source === 'editor' && textInput.value.trim() === '') return;
+    if (event.detail?.source === 'editor' && (queryInput?.value ?? '').trim() === '') return;
     onChange();
   });
 
@@ -161,8 +148,7 @@ export function createCardFilters(container, onChange, { queryInput = null, extr
     criteria() {
       return {
         ...Object.fromEntries(FILTERS.map((filter, i) => [filter.key, selects[i].value])),
-        text: textInput.value,
-        tagsByCard: getTagMap(),   // das Kartentext-Feld findet auch eigene Schlagworte
+        tagsByCard: getTagMap(),   // das Suchfeld findet auch eigene Schlagworte
       };
     },
     isActive() {
