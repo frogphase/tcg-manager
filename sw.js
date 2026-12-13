@@ -51,6 +51,7 @@ const APP_FILES = [
   './js/logic/quickAdd.js',
   './js/logic/sources.js',
   './js/views/cardList.js',
+  './js/views/cardFilters.js',
   './js/views/searchView.js',
   './js/views/quickAddView.js',
   './js/views/collectionView.js',

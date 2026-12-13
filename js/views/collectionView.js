@@ -14,6 +14,7 @@ import {
 } from '../logic/sources.js';
 import { renderCardItem, make } from './cardList.js';
 import { fillSelect } from './ui.js';
+import { createCardFilters } from './cardFilters.js';
 import { showSetProgressView, hideSetProgressView, initSetProgressView } from './setProgressView.js';
 import { showSourcesView, hideSourcesView, initSourcesView } from './sourcesView.js';
 
@@ -27,6 +28,7 @@ let sources = [];             // alle meine Quellen
 let sourceNames = new Map();  // source_id → Name
 let expandedCardId = null;
 let visibleLimit = PAGE_SIZE;
+let filters = null;           // Filterzeile wie in der Suche (Set, Seltenheit, Element), siehe cardFilters.js
 
 // "dirty"-Flags: Muss beim nächsten Anzeigen neu geladen werden?
 let cardDataDirty = true;     // Kartendaten noch nie geladen oder neu importiert
@@ -93,6 +95,8 @@ function applySourceFilter() {
   const filter = el('collection-source-filter').value;
   quantities = quantitiesByPrinting(filterBySource(collection, filter, sources));
   ownedEntries = entries.filter((entry) => countOwned(entry.printings, quantities) > 0);
+  // Auswahllisten nur mit Sets, Seltenheiten und Elementen füllen, die es hier auch gibt
+  filters.fill(ownedEntries);
 }
 
 // −/+ in der Sammlung: ändert die Herkunft, die zum Filter passt (alle: Minus-Regel).
@@ -218,7 +222,10 @@ function render() {
     return;
   }
 
-  const results = filterEntries(ownedEntries, { query: el('collection-query').value });
+  const results = filterEntries(ownedEntries, {
+    query: el('collection-query').value,
+    ...filters.criteria(),
+  });
   const filter = el('collection-source-filter').value;
   const shown = results.slice(0, visibleLimit);
 
@@ -301,10 +308,13 @@ export function showCollectionView(param, sub) {
 export function initCollectionView() {
   initSetProgressView();   // Reiter "Sets" gehört zu dieser Ansicht
   initSourcesView();       // Reiter "Quellen" auch
-  el('collection-query').addEventListener('input', () => {
+  // Bei jeder Änderung an Suchfeld oder Filtern: wieder bei den ersten 100 Treffern anfangen
+  const onFilterChange = () => {
     visibleLimit = PAGE_SIZE;
     render();
-  });
+  };
+  el('collection-query').addEventListener('input', onFilterChange);
+  filters = createCardFilters(el('collection-filters'), onFilterChange);
 
   el('collection-source-filter').addEventListener('change', () => {
     visibleLimit = PAGE_SIZE;

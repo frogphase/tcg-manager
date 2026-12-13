@@ -3,10 +3,10 @@
 // Daten kommen nur über storage.js, Filtern/Sortieren/Zählen nur über logic/.
 
 import { getAllCards, getAllPrintings, getCollection } from '../storage.js';
-import { buildSearchEntries, getFilterOptions, filterEntries } from '../logic/filter.js';
+import { buildSearchEntries, filterEntries } from '../logic/filter.js';
 import { quantitiesByPrinting } from '../logic/stats.js';
-import { renderCardItem, make, elementLabel } from './cardList.js';
-import { fillSelect } from './ui.js';
+import { renderCardItem, make } from './cardList.js';
+import { createCardFilters } from './cardFilters.js';
 import { initQuickAddView, showQuickAddView } from './quickAddView.js';
 
 const PAGE_SIZE = 100; // so viele Treffer auf einmal anzeigen
@@ -16,6 +16,7 @@ let quantities = new Map();   // printing_id → Anzahl in meiner Sammlung
 let expandedCardId = null;    // welche Karte gerade aufgeklappt ist (höchstens eine)
 let visibleLimit = PAGE_SIZE;
 let collectionDirty = false;  // Sammlung wurde in einer anderen Ansicht geändert
+let filters = null;           // Filterzeile (Set, Seltenheit, Element), siehe cardFilters.js
 
 // Kurzer Zugriff auf die HTML-Elemente der Ansicht
 const el = (id) => document.getElementById(id);
@@ -40,7 +41,7 @@ async function loadData() {
     entries = buildSearchEntries(cards, printings);
     quantities = quantitiesByPrinting(collection);
     collectionDirty = false;
-    fillFilterOptions(getFilterOptions(entries));
+    filters.fill(entries);
     render();
   } catch (error) {
     console.error('Kartendaten konnten nicht geladen werden:', error);
@@ -60,25 +61,12 @@ async function reloadQuantities() {
   }
 }
 
-// ===== Filter-Auswahllisten =====
-
-function fillFilterOptions({ sets, rarities, elements }) {
-  fillSelect(el('filter-set'), 'Alle Sets',
-    sets.map((set) => ({ value: set.code, label: set.name })));
-  fillSelect(el('filter-rarity'), 'Alle Seltenheiten',
-    rarities.map((rarity) => ({ value: rarity, label: rarity })));
-  fillSelect(el('filter-element'), 'Alle Elemente',
-    elements.map((element) => ({ value: element, label: elementLabel(element) })));
-}
-
 // ===== Ergebnisliste =====
 
 function render() {
   const results = filterEntries(entries, {
     query: el('search-query').value,
-    setCode: el('filter-set').value,
-    rarity: el('filter-rarity').value,
-    element: el('filter-element').value,
+    ...filters.criteria(),
   });
 
   const shown = results.slice(0, visibleLimit);
@@ -162,9 +150,7 @@ export function initSearchView() {
     render();
   };
   el('search-query').addEventListener('input', onFilterChange);
-  el('filter-set').addEventListener('change', onFilterChange);
-  el('filter-rarity').addEventListener('change', onFilterChange);
-  el('filter-element').addEventListener('change', onFilterChange);
+  filters = createCardFilters(el('search-filters'), onFilterChange);
 
   el('search-more').addEventListener('click', () => {
     visibleLimit += PAGE_SIZE;

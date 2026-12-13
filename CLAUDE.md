@@ -131,7 +131,7 @@ js/logic/            reine Hilfsfunktionen (filter.js, sort.js, stats.js, sync.j
                      sets.js, quickAdd.js, sources.js)
 js/views/            Darstellung (searchView.js, quickAddView.js, collectionView.js, setProgressView.js, sourcesView.js,
                      deckView.js, deckEditor.js, friendsView.js, friendDeckView.js, settingsView.js,
-                     accountView.js) und gemeinsame Bausteine (cardList.js, deckParts.js, imageViewer.js, ui.js)
+                     accountView.js) und gemeinsame Bausteine (cardList.js, cardFilters.js, deckParts.js, imageViewer.js, ui.js)
 js/vendor/           Fremdbibliotheken als lokale Kopie mit Lizenz (idb, supabase-js)
 supabase/            SQL für Tabellen und Zugriffsregeln (nicht Teil der App)
 icons/               App-Icons (192 und 512 px, maskable)
