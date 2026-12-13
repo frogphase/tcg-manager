@@ -10,16 +10,19 @@
 //       sie ändern dann nur die Sammlung.
 //   3 = zusätzlich Quellen (Herkunft der Karten); Sammlungseinträge haben source_id.
 //       Version-2-Dateien ändern die Quellen nicht, ihre Karten haben "Herkunft unbekannt".
+//   4 = zusätzlich eigene Schlagworte pro Karte (card_tags). Ältere Dateien ändern die
+//       Schlagworte nicht.
 
 import {
-  getAllCards, getAllPrintings, getCollection, getDecks, getSources, replaceCollection, setMeta,
+  getAllCards, getAllPrintings, getCollection, getDecks, getSources, getCardTags, replaceCollection, setMeta,
 } from './storage.js';
 import { cleanSourceFields } from './logic/sources.js';
+import { cleanTags } from './logic/tags.js';
 import { MAX_QUANTITY } from './logic/sync.js';
 import { normalizeDeckCards, MAX_DECK_NAME_LENGTH, MAX_DECK_NOTE_LENGTH } from './logic/decks.js';
 
 const APP_ID = 'sorcery-collection-manager';
-const FORMAT_VERSION = 3;
+const FORMAT_VERSION = 4;
 
 // Dieselben Grenzen wie in der Online-Datenbank (supabase/schema.sql). Ein Eintrag darüber
 // würde beim Hochladen abgelehnt und den Abgleich blockieren.
@@ -32,7 +35,7 @@ const MAX_PRINTING_ID_LENGTH = 100;
 // Baut das Backup-Objekt (reine Funktion).
 // printing_slug und card_name sind Zusatzinfos: lesbar für Menschen und Reserveschlüssel,
 // falls die API einmal neue IDs vergibt.
-export function buildBackup({ collection, decks, sources = [], printings, cards }, now = new Date()) {
+export function buildBackup({ collection, decks, sources = [], cardTags = [], printings, cards }, now = new Date()) {
   const printingById = new Map(printings.map((p) => [p.id, p]));
   const cardById = new Map(cards.map((c) => [c.id, c]));
   const sourceById = new Map(sources.map((s) => [s.id, s]));
@@ -65,6 +68,12 @@ export function buildBackup({ collection, decks, sources = [], printings, cards 
       created_at: source.created_at,
       updated_at: source.updated_at,
     })),
+    // Eigene Schlagworte pro Karte; card_name nur zum Lesen und als Reserveschlüssel
+    card_tags: cardTags.map((row) => ({
+      card_id: row.card_id,
+      card_name: cardById.get(row.card_id)?.name ?? null,
+      tags: row.tags,
+    })),
     // Nur die eigenen Felder, ohne user_id und Abgleich-Felder
     decks: decks.map((deck) => ({
       id: deck.id,
@@ -84,11 +93,11 @@ export function buildBackup({ collection, decks, sources = [], printings, cards 
 
 // Erzeugt den Inhalt der Backup-Datei. Liefert { text, filename, copies, deckCount }.
 export async function exportBackup() {
-  const [collection, decks, sources, printings, cards] =
-    await Promise.all([getCollection(), getDecks(), getSources(), getAllPrintings(), getAllCards()]);
+  const [collection, decks, sources, cardTags, printings, cards] = await Promise.all(
+    [getCollection(), getDecks(), getSources(), getCardTags(), getAllPrintings(), getAllCards()]);
 
   const now = new Date();
-  const backup = buildBackup({ collection, decks, sources, printings, cards }, now);
+  const backup = buildBackup({ collection, decks, sources, cardTags, printings, cards }, now);
   const date = now.toISOString().slice(0, 10); // "2026-12-05"
 
   await setMeta('lastExportAt', now.toISOString());
@@ -114,7 +123,8 @@ const isNonEmptyString = (value) => typeof value === 'string' && value.trim() !=
 // Wirft einen Fehler, wenn die Datei als Ganzes unbrauchbar ist.
 // Sonst: { entries, invalidCount, unknownCount, remappedCount, copies, exportedAt,
 //          decks (null bei Version 1 = Decks nicht ändern), invalidDeckCount,
-//          sources (null bis Version 2 = Quellen nicht ändern), invalidSourceCount }
+//          sources (null bis Version 2 = Quellen nicht ändern), invalidSourceCount,
+//          cardTags (null bis Version 3 = Schlagworte nicht ändern), invalidTagCount }
 export function parseBackup(text, printings, cards = []) {
   let data;
   try {
@@ -143,6 +153,13 @@ export function parseBackup(text, printings, cards = []) {
   if (data.format_version >= 3 && !Array.isArray(data.sources)) {
     throw new Error('Die Backup-Datei enthält keine Quellen.');
   }
+  // Ab Version 4 gehören die Schlagworte dazu
+  if (data.format_version >= 4 && !Array.isArray(data.card_tags)) {
+    throw new Error('Die Backup-Datei enthält keine Schlagworte.');
+  }
+  const tagResult = data.format_version >= 4
+    ? parseCardTags(data.card_tags, cards)
+    : { cardTags: null, invalidTagCount: 0 };
   const sourceResult = data.format_version >= 3
     ? parseSources(data.sources)
     : { sources: null, invalidSourceCount: 0 };
@@ -225,7 +242,40 @@ export function parseBackup(text, printings, cards = []) {
     exportedAt: isNonEmptyString(data.exported_at) ? data.exported_at : null,
     ...deckResult,
     ...sourceResult,
+    ...tagResult,
   };
+}
+
+// Prüft die Schlagworte einer Backup-Datei (reine Funktion), mit denselben Regeln wie in
+// der App (logic/tags.js). Unbekannte Karten-ID, aber eindeutiger bekannter Name → neue ID.
+// Mehrere Einträge für dieselbe Karte werden vereinigt.
+// Liefert { cardTags: [{ id, card_id, tags, created_at, updated_at }], invalidTagCount }.
+export function parseCardTags(rawRows, cards) {
+  const cardIds = new Set(cards.map((c) => c.id));
+  const idsByName = new Map();
+  for (const card of cards) idsByName.set(card.name, idsByName.has(card.name) ? null : card.id);
+
+  const now = new Date().toISOString();
+  const byCard = new Map();
+  let invalidTagCount = 0;
+
+  for (const raw of rawRows) {
+    let cardId = raw?.card_id;
+    if (!cardIds.has(cardId)) cardId = idsByName.get(raw?.card_name) ?? cardId;
+    let tags;
+    try {
+      tags = cleanTags([...(byCard.get(cardId)?.tags ?? []), ...(Array.isArray(raw?.tags) ? raw.tags : [])]);
+    } catch {
+      invalidTagCount++;
+      continue;
+    }
+    if (!isNonEmptyString(cardId) || cardId.length > 100 || tags.length === 0) {
+      invalidTagCount++;
+      continue;
+    }
+    byCard.set(cardId, { id: crypto.randomUUID(), card_id: cardId, tags, created_at: now, updated_at: now });
+  }
+  return { cardTags: [...byCard.values()], invalidTagCount };
 }
 
 // Prüft die Quellen einer Backup-Datei (reine Funktion), mit denselben Regeln wie beim
@@ -317,19 +367,20 @@ export function parseDecks(rawDecks, cards) {
 // (currentCopies, currentDeckCount).
 export async function prepareImport(file) {
   const text = await file.text();
-  const [printings, cards, collection, decks, sources] =
-    await Promise.all([getAllPrintings(), getAllCards(), getCollection(), getDecks(), getSources()]);
+  const [printings, cards, collection, decks, sources, cardTags] = await Promise.all(
+    [getAllPrintings(), getAllCards(), getCollection(), getDecks(), getSources(), getCardTags()]);
   const preview = parseBackup(text, printings, cards);
   return {
     ...preview,
     currentCopies: collection.reduce((sum, e) => sum + e.quantity, 0),
     currentDeckCount: decks.length,
     currentSourceCount: sources.length,
+    currentTagCardCount: cardTags.length,
   };
 }
 
-// Ersetzt die Sammlung, (ab Version 2) die Decks und (ab Version 3) die Quellen
-// durch die geprüften Daten.
+// Ersetzt die Sammlung, (ab Version 2) die Decks, (ab Version 3) die Quellen und
+// (ab Version 4) die Schlagworte durch die geprüften Daten.
 export async function applyImport(preview) {
-  await replaceCollection(preview.entries, preview.decks, preview.sources);
+  await replaceCollection(preview.entries, preview.decks, preview.sources, preview.cardTags);
 }

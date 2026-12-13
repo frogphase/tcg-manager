@@ -289,7 +289,8 @@ async function applyQuantityChanges(tx, printingId, plan) {
 
 // Ersetzt die komplette Sammlung des aktuellen Nutzers (beim Backup-Import),
 // wenn decks nicht null ist, auch alle seine Decks, und wenn sources nicht null ist,
-// auch alle seine Quellen (Herkunft der Karten).
+// auch alle seine Quellen (Herkunft der Karten), und wenn cardTags nicht null ist,
+// auch alle seine Schlagworte.
 // Die Einträge, Decks und Quellen müssen fertig geprüft sein; user_id wird hier gesetzt.
 // Angemeldet: Alte Einträge/Decks/Quellen werden als gelöscht markiert, neue bekommen neue IDs
 // (eine ID aus einem fremden Backup könnte schon einem anderen Nutzer gehören),
@@ -297,7 +298,7 @@ async function applyQuantityChanges(tx, printingId, plan) {
 // neuen IDs ihrer Quellen. Ein Verweis auf eine Quelle, die nicht dabei ist, wird zu
 // "Herkunft unbekannt".
 // Läuft in EINER Transaktion: Entweder klappt alles, oder alles bleibt, wie es war.
-export async function replaceCollection(entries, decks = null, sources = null) {
+export async function replaceCollection(entries, decks = null, sources = null, cardTags = null) {
   const userId = currentUserId();
   const synced = isSynced(userId);
   const now = new Date().toISOString();
@@ -305,6 +306,7 @@ export async function replaceCollection(entries, decks = null, sources = null) {
   // "sources" immer: Auch ohne neue Quellen müssen die Verweise geprüft werden
   const storeNames = ['collection', 'sources'];
   if (decks !== null) storeNames.push('decks');
+  if (cardTags !== null) storeNames.push('card_tags');
   const tx = db.transaction(storeNames, 'readwrite');
 
   const operations = [];
@@ -347,6 +349,7 @@ export async function replaceCollection(entries, decks = null, sources = null) {
     }));
     await replaceIn(tx.objectStore('collection'), withSources);
     if (decks !== null) await replaceIn(tx.objectStore('decks'), decks);
+    if (cardTags !== null) await replaceIn(tx.objectStore('card_tags'), cardTags);
   } catch (error) {
     // Sofort geworfene Fehler brechen die Transaktion nicht von selbst ab (siehe saveCardData)
     try { tx.abort(); } catch { /* war schon beendet */ }

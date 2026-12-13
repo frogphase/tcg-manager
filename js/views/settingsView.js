@@ -152,6 +152,14 @@ function buildConfirmText(preview) {
     lines.push('', 'Das Backup enthält keine Quellen. Deine Quellen bleiben, die Karten daraus ' +
       'haben danach „Herkunft unbekannt“.');
   }
+  // Schlagworte: ab Backup-Version 4 dabei, sonst bleiben sie
+  if (preview.cardTags !== null) {
+    lines.push('', `Deine Schlagworte (${formatNumber(preview.currentTagCardCount)} Karten) werden durch die ` +
+      `aus dem Backup (${formatNumber(preview.cardTags.length)} Karten) ersetzt.`);
+  }
+  if (preview.invalidTagCount > 0) {
+    lines.push('', `${formatNumber(preview.invalidTagCount)} fehlerhafte Schlagwort-Einträge werden übersprungen.`);
+  }
   if (preview.invalidSourceCount > 0) {
     lines.push('', `${formatNumber(preview.invalidSourceCount)} fehlerhafte Quellen werden übersprungen.`);
   }
@@ -212,6 +220,7 @@ async function handleFileSelected(event) {
       window.dispatchEvent(new CustomEvent('decks-changed', { detail: { source: 'backup' } }));
     }
     window.dispatchEvent(new CustomEvent('sources-changed', { detail: { source: 'backup' } }));
+    window.dispatchEvent(new CustomEvent('card-tags-changed', { detail: { source: 'backup' } }));
   } catch (error) {
     console.error('Import der Sammlung fehlgeschlagen:', error);
     showMessage(messageEl, `${error.message} Nichts wurde geändert.`, 'error');
