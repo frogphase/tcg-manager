@@ -1,4 +1,4 @@
-// cardFilters.js – gemeinsame Filter für Kartenlisten: Auswahllisten (Set, Seltenheit, Element)
+// cardFilters.js – gemeinsame Filter für Kartenlisten: Auswahllisten (Set, Typ, Seltenheit, Element)
 // und ein Suchfeld für den Kartentext (Regeltext, Keywords wie "submerge", Untertypen).
 // Wird von "Suche → Suchen" und "Sammlung → Karten" benutzt, damit beide immer
 // dieselben Filter haben. Ein neuer Filter kommt nur hier in die Liste FILTERS.
@@ -17,6 +17,10 @@ const FILTERS = [
   {
     key: 'setCode', label: 'Set', all: 'Alle Sets',
     options: ({ sets }) => sets.map((set) => ({ value: set.code, label: set.name })),
+  },
+  {
+    key: 'type', label: 'Typ', all: 'Alle Typen',
+    options: ({ types }) => types.map((type) => ({ value: type, label: type })),
   },
   {
     key: 'rarity', label: 'Seltenheit', all: 'Alle Seltenheiten',
@@ -50,7 +54,7 @@ export function createCardFilters(container, onChange) {
   // Suche im Kartentext: eigenes Feld, damit die Namenssuche schnell und eindeutig bleibt
   const textInput = document.createElement('input');
   textInput.type = 'search';
-  textInput.placeholder = 'Kartentext, z. B. submerge …';
+  textInput.placeholder = 'Kartentext, z. B. minion submerge …';
   textInput.setAttribute('aria-label', 'Im Kartentext suchen');
   textInput.autocomplete = 'off';
   textInput.setAttribute('enterkeyhint', 'search');   // Android-Tastatur zeigt eine Lupe

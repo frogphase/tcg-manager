@@ -270,6 +270,11 @@ main {
   gap: 8px;
 }
 
+/* Vier Auswahllisten als 2 × 2, damit die Texte am Handy lesbar bleiben */
+.card-filters .filter-row {
+  grid-template-columns: repeat(2, 1fr);
+}
+
 /* Drei Filter nebeneinander, jeder gleich breit */
 .filter-row {
   display: grid;

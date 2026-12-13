@@ -59,12 +59,13 @@ function buildSearchText(card) {
   return normalizeText(parts.filter((part) => typeof part === 'string' && part).join(' | '));
 }
 
-// Ermittelt aus den Daten, welche Sets, Seltenheiten, Elemente, Kartenarten und Finishes es gibt.
+// Ermittelt aus den Daten, welche Sets, Seltenheiten, Elemente, Kartenarten, Typen und Finishes es gibt.
 export function getFilterOptions(entries) {
   const sets = new Map();
   const rarities = new Set();
   const elements = new Set();
   const categories = new Set();
+  const types = new Set();
   const finishes = new Set();
 
   for (const entry of entries) {
@@ -74,6 +75,7 @@ export function getFilterOptions(entries) {
     entry.sets.forEach((set) => sets.set(set.code, set.name));
     if (entry.card.rarity) rarities.add(entry.card.rarity);
     if (entry.card.category) categories.add(entry.card.category);
+    if (entry.card.type) types.add(entry.card.type);
     entry.card.elements.forEach((element) => elements.add(element));
   }
 
@@ -84,24 +86,28 @@ export function getFilterOptions(entries) {
     rarities: sortRarities(rarities),
     elements: [...elements].sort(compareText),
     categories: [...categories].sort(compareText),   // Kartenart: Avatar, Site, Spell …
+    types: [...types].sort(compareText),             // Typ: Minion, Magic, Aura, Artifact, Site, Avatar
     finishes: sortFinishes(finishes),                // Standard, Foil, Rainbow
   };
 }
 
 // Filtert die Einträge. Leere Kriterien ('' oder undefined) bedeuten "alle".
-//   criteria = { query, text, setCode, rarity, element, category }
-//   query = Teil des Kartennamens, text = Teil des Kartentexts (z. B. "submerge")
+//   criteria = { query, text, setCode, rarity, element, category, type }
+//   query = Teil des Kartennamens
+//   text  = Wörter aus dem Kartentext, getrennt durch Leerzeichen oder Komma; jedes Wort muss
+//           vorkommen, egal in welcher Reihenfolge (z. B. "minion submerge" oder "submerge, water")
 export function filterEntries(entries, criteria) {
   const query = normalizeText(criteria.query ?? '');
-  const text = normalizeText(criteria.text ?? '');
-  const { setCode, rarity, element, category } = criteria;
+  const words = normalizeText(criteria.text ?? '').split(/[\s,]+/).filter(Boolean);
+  const { setCode, rarity, element, category, type } = criteria;
 
   return entries.filter((entry) =>
     (!query || entry.searchName.includes(query)) &&
-    (!text || entry.searchText.includes(text)) &&
+    words.every((word) => entry.searchText.includes(word)) &&
     (!setCode || entry.setCodes.has(setCode)) &&
     (!rarity || entry.card.rarity === rarity) &&
     (!element || entry.card.elements.includes(element)) &&
-    (!category || entry.card.category === category)
+    (!category || entry.card.category === category) &&
+    (!type || entry.card.type === type)
   );
 }

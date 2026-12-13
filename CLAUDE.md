@@ -79,7 +79,7 @@ Die App muss weiterhin ohne Anmeldung und ohne Internet voll nutzbar bleiben.
 - [x] Set-Fortschritt („Was fehlt mir noch?“): Reiter „Sets“ in der Sammlung, Sammelordner und Liste
 - [x] Schnellerfassung: Reiter „Erfassen“ in der Suche, um einen Kartenstapel schnell einzutragen
 - [x] Herkunft der Karten: Reiter „Quellen“ in der Sammlung, Filter „Herkunft“, Aufschlüsselung pro Druck, Sammelzuordnung, aktive Herkunft beim Erfassen
-- [x] Volltextsuche im Kartentext: Feld „Kartentext“ im gemeinsamen Filter-Baustein (`cardFilters.js`), sucht in Regeltext, Keywords und Untertypen
+- [x] Volltextsuche im Kartentext: Feld „Kartentext“ im gemeinsamen Filter-Baustein (`cardFilters.js`), sucht in Regeltext, Keywords und Untertypen; mehrere Wörter (Leerzeichen oder Komma) müssen alle vorkommen. Dazu Filter „Typ“ (Minion, Magic …)
 - [ ] Eigene Schlagworte (Tags) pro Karte, z. B. „removal“ (Tags gehören zur Karte, nicht zum Sammlungseintrag: eigene Tabelle); später auch über das Feld „Kartentext“ durchsuchbar
 - [ ] Wunschliste
 - [ ] Tauschliste (Vorbereitung für Phase 2)
