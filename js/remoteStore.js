@@ -7,7 +7,7 @@ import { getSupabase } from './supabaseClient.js';
 import { ensureSession } from './auth.js';
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './config.js';
 
-const COLLECTION_COLUMNS = 'id,user_id,printing_id,quantity,condition,note,created_at,updated_at';
+const COLLECTION_COLUMNS = 'id,user_id,printing_id,quantity,source_id,condition,note,created_at,updated_at';
 
 // So viele Zeilen schicken wir höchstens auf einmal (eine Anfrage darf nicht beliebig groß werden)
 const UPSERT_CHUNK = 500;
@@ -27,6 +27,7 @@ function toServerError(error) {
     PGRST301: 'Deine Anmeldung ist abgelaufen. Bitte melde dich ab und neu an.',
     42501: 'Dafür fehlt dir die Berechtigung.',               // von GRANT/RLS abgelehnt
     23514: 'Ein Wert ist ungültig (zu lang, zu groß oder leer).', // CHECK-Regel verletzt
+    23503: 'Eine Karte verweist auf eine Quelle, die es nicht gibt.', // Verweis (Fremdschlüssel) verletzt
   };
   return new Error(messages[error?.code] ?? `Fehler vom Server: ${error?.message ?? 'unbekannt'}`);
 }
@@ -165,3 +166,18 @@ export async function fetchDecks(userId) {
 
 export const upsertDeckRows = (rows) => upsertRows('decks', rows, DECK_UPSERT_CHUNK);
 export const deleteDeckRows = (ids) => deleteRows('decks', ids);
+
+// ===== Quellen (Herkunft der Karten) =====
+
+const SOURCE_COLUMNS = 'id,user_id,kind,set_code,name,acquired_on,note,created_at,updated_at';
+
+// Alle Quellen eines Nutzers.
+export async function fetchSources(userId) {
+  await ensureSession();
+  return fetchAllPages((from, to) => getSupabase()
+    .from('sources').select(SOURCE_COLUMNS).eq('user_id', userId)
+    .order('id').range(from, to));
+}
+
+export const upsertSourceRows = (rows) => upsertRows('sources', rows, UPSERT_CHUNK);
+export const deleteSourceRows = (ids) => deleteRows('sources', ids);

@@ -13,8 +13,9 @@ import { openDB } from './vendor/idb.js';
 import { getActiveUser } from './auth.js';
 import * as remote from './remoteStore.js';
 import {
-  planPull, planDuplicateMerge, planLocalUpload, planLocalDeckUpload, markChanged, toServerRow,
-  fromServerRow, MAX_QUANTITY, COLLECTION_TABLE, DECKS_TABLE,
+  planPull, planDuplicateMerge, planLocalUpload, planLocalDeckUpload, planLocalSourceUpload,
+  planOrphanSourceFix, markChanged, toServerRow, fromServerRow, MAX_QUANTITY,
+  COLLECTION_TABLE, DECKS_TABLE, SOURCES_TABLE,
 } from './logic/sync.js';
 import { normalizeDeckCards, MAX_DECK_NAME_LENGTH, MAX_DECK_NOTE_LENGTH } from './logic/decks.js';
 import { cleanSourceFields } from './logic/sources.js';
@@ -545,7 +546,18 @@ const SYNC_DELAY_MS = 1500;
 
 // Alle Tabellen, die abgeglichen werden. Pro Tabelle: lokaler Store, Beschreibung der
 // Server-Felder (logic/sync.js), Funktionen für den Server und das Signal an die Ansichten.
+// Die Reihenfolge ist wichtig: Quellen zuerst, denn Sammlungseinträge verweisen auf sie.
+// Der Server nimmt einen Eintrag nur an, wenn seine Quelle dort schon existiert.
 const SYNC_TABLES = [
+  {
+    store: 'sources',
+    table: SOURCES_TABLE,
+    fetch: (userId) => remote.fetchSources(userId),
+    upsert: (rows) => remote.upsertSourceRows(rows),
+    remove: (ids) => remote.deleteSourceRows(ids),
+    mergeDuplicates: false,
+    changedEvent: 'sources-changed',
+  },
   {
     store: 'collection',
     table: COLLECTION_TABLE,
@@ -642,6 +654,8 @@ async function runSync() {
   try {
     const changedEvents = [];
     for (const config of SYNC_TABLES) {
+      // Vor der Sammlung: Verweise auf nicht mehr vorhandene Quellen lösen (siehe logic/sync.js)
+      if (config.store === 'collection') await fixOrphanSources(user.id);
       await pushChanges(user.id, config);
       const changed = await pullChanges(user.id, config);
       // Beim Zusammenführen von Duplikaten können neue offene Änderungen entstehen
@@ -685,6 +699,19 @@ async function pushChanges(userId, config) {
       : tx.store.put({ ...current, sync_pending: false }));
   }
   await finish(tx, operations);
+}
+
+// Sammlungseinträge, deren Quelle es nicht mehr gibt, auf "Herkunft unbekannt" setzen.
+// Läuft, nachdem die Quellen abgeglichen sind, und bevor die Sammlung hochgeladen wird.
+async function fixOrphanSources(userId) {
+  const db = await getDB();
+  const tx = db.transaction(['sources', 'collection'], 'readwrite');
+  const sources = await tx.objectStore('sources').index('user_id').getAll(userId);
+  const sourceIds = new Set(sources.filter((s) => !s.deleted).map((s) => s.id));
+  const collection = tx.objectStore('collection');
+  const entries = await collection.index('user_id').getAll(userId);
+  const fixed = planOrphanSourceFix(entries, sourceIds, new Date().toISOString());
+  await finish(tx, fixed.map((entry) => collection.put(entry)));
 }
 
 // Schritt 2: Stand einer Tabelle vom Server holen und lokal übernehmen.
@@ -752,17 +779,25 @@ export async function prepareLocalUpload() {
 export async function uploadLocalCollection() {
   const user = requireUser();
   const db = await getDB();
-  const tx = db.transaction('collection', 'readwrite');
-  const store = tx.store;
+  const now = new Date().toISOString();
+  const newId = () => crypto.randomUUID();
+  // Quellen und Sammlung in EINER Transaktion: Die Karten zeigen danach auf die neuen Quellen-IDs
+  const tx = db.transaction(['sources', 'collection'], 'readwrite');
+  const sourceStore = tx.objectStore('sources');
+  const store = tx.objectStore('collection');
+
+  const localSources = await sourceStore.index('user_id').getAll(LOCAL_USER_ID);
+  const sourcePlan = planLocalSourceUpload(localSources, user.id, now, newId);
 
   const [localEntries, userEntries] = await Promise.all([
     store.index('user_id').getAll(LOCAL_USER_ID),
     store.index('user_id').getAll(user.id),
   ]);
-  const plan = planLocalUpload(localEntries, userEntries, user.id,
-    new Date().toISOString(), () => crypto.randomUUID());
+  const plan = planLocalUpload(localEntries, userEntries, user.id, now, newId, sourcePlan.idMap);
 
   await finish(tx, [
+    ...sourcePlan.put.map((source) => sourceStore.put(source)),
+    ...sourcePlan.removeIds.map((id) => sourceStore.delete(id)),
     ...plan.put.map((entry) => store.put(entry)),
     ...plan.removeIds.map((id) => store.delete(id)),
   ]);
@@ -776,6 +811,7 @@ export async function uploadLocalCollection() {
     ...deckPlan.removeIds.map((id) => deckTx.store.delete(id)),
   ]);
 
+  window.dispatchEvent(new CustomEvent('sources-changed', { detail: { source: 'upload' } }));
   window.dispatchEvent(new CustomEvent('collection-changed', { detail: { source: 'upload' } }));
   window.dispatchEvent(new CustomEvent('decks-changed', { detail: { source: 'upload' } }));
   try {

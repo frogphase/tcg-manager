@@ -25,14 +25,16 @@ function normalizeTime(value) {
 // eine Zeile in eine einheitliche Form bringt (damit gleiche Inhalte als gleich erkannt werden).
 
 // Sammlung (supabase/schema.sql)
+// source_id (Herkunft, supabase/003_sources.sql): null = Herkunft unbekannt
 export const COLLECTION_TABLE = {
-  fields: ['id', 'user_id', 'printing_id', 'quantity', 'condition', 'note', 'created_at', 'updated_at'],
+  fields: ['id', 'user_id', 'printing_id', 'quantity', 'source_id', 'condition', 'note', 'created_at', 'updated_at'],
   normalize(row) {
     return {
       id: row.id,
       user_id: row.user_id,
       printing_id: row.printing_id,
       quantity: row.quantity,
+      source_id: row.source_id ?? null,
       condition: row.condition ?? null,
       note: row.note ?? '',
       created_at: normalizeTime(row.created_at),
@@ -51,6 +53,24 @@ export const DECKS_TABLE = {
       user_id: row.user_id,
       name: row.name ?? '',
       cards: normalizeDeckCards(row.cards),
+      note: row.note ?? '',
+      created_at: normalizeTime(row.created_at),
+      updated_at: normalizeTime(row.updated_at),
+    };
+  },
+};
+
+// Quellen, also woher Karten stammen (supabase/003_sources.sql)
+export const SOURCES_TABLE = {
+  fields: ['id', 'user_id', 'kind', 'set_code', 'name', 'acquired_on', 'note', 'created_at', 'updated_at'],
+  normalize(row) {
+    return {
+      id: row.id,
+      user_id: row.user_id,
+      kind: row.kind ?? '',
+      set_code: row.set_code ?? null,
+      name: row.name ?? '',
+      acquired_on: row.acquired_on ?? null,   // Text "JJJJ-MM-TT" oder null
       note: row.note ?? '',
       created_at: normalizeTime(row.created_at),
       updated_at: normalizeTime(row.updated_at),
@@ -104,18 +124,24 @@ export function planPull(localEntries, serverRows, table = COLLECTION_TABLE) {
   return { put, remove };
 }
 
-// Sonderfall: Derselbe Druck wurde offline auf zwei Geräten neu angelegt. Dann gibt es
-// zwei Einträge mit verschiedenen IDs für denselben Druck. Wir behalten den ältesten,
+// Schlüssel "Druck + Quelle": Pro Druck darf es einen Eintrag je Quelle geben
+// (z. B. 2× aus dem Display, 1× aus einem Tausch). Kein source_id = Herkunft unbekannt.
+const printingSourceKey = (printingId, sourceId) => `${printingId}|${sourceId ?? ''}`;
+
+// Sonderfall: Derselbe Druck aus derselben Quelle wurde offline auf zwei Geräten neu
+// angelegt. Dann gibt es zwei Einträge mit verschiedenen IDs dafür. Wir behalten den ältesten,
 // geben ihm die höhere Anzahl und markieren die anderen als gelöscht.
+// Einträge aus verschiedenen Quellen sind KEINE Duplikate und bleiben getrennt.
 //   entries = alle lokalen Einträge EINES Nutzers
 // Liefert die Einträge, die geändert gespeichert werden müssen.
 export function planDuplicateMerge(entries, now) {
   const byPrinting = new Map();
   for (const entry of entries) {
     if (entry.deleted) continue;
-    const group = byPrinting.get(entry.printing_id) ?? [];
+    const key = printingSourceKey(entry.printing_id, entry.source_id);
+    const group = byPrinting.get(key) ?? [];
     group.push(entry);
-    byPrinting.set(entry.printing_id, group);
+    byPrinting.set(key, group);
   }
 
   const put = [];
@@ -140,40 +166,48 @@ export function planDuplicateMerge(entries, now) {
 //   localEntries = Einträge mit user_id 'local'
 //   userEntries  = Einträge des Nutzers (aktueller Stand vom Server plus offene Änderungen)
 //   newId        = Funktion, die eine neue UUID liefert
-// Pro Druck gewinnt die höhere Anzahl, so geht keine Karte verloren.
+//   sourceIdMap  = Map alte Quellen-ID → neue Quellen-ID (siehe planLocalSourceUpload)
+// Pro Druck und Quelle gewinnt die höhere Anzahl, so geht keine Karte verloren.
+// Verweist ein Eintrag auf eine unbekannte Quelle, gilt er als "Herkunft unbekannt".
 // Neue Einträge bekommen eine neue ID: Eine ID aus einem fremden Backup könnte sonst
 // schon einem anderen Nutzer gehören, und der Server würde das Hochladen ablehnen.
 // Liefert { put: [Einträge des Nutzers], removeIds: [IDs der lokalen Einträge] }.
-export function planLocalUpload(localEntries, userEntries, userId, now, newId) {
+export function planLocalUpload(localEntries, userEntries, userId, now, newId, sourceIdMap = new Map()) {
   const existing = new Map();
   for (const entry of userEntries) {
-    if (!entry.deleted && !existing.has(entry.printing_id)) existing.set(entry.printing_id, entry);
+    const key = printingSourceKey(entry.printing_id, entry.source_id);
+    if (!entry.deleted && !existing.has(key)) existing.set(key, entry);
   }
 
-  // Lokale Einträge pro Druck zusammenfassen (sollte es nur einmal geben, aber sicher ist sicher)
-  const localQuantities = new Map();
+  // Lokale Einträge pro Druck und Quelle zusammenfassen
+  // (sollte es nur einmal geben, aber sicher ist sicher)
+  const localGroups = new Map();   // Schlüssel → { first, sourceId, quantity }
   for (const entry of localEntries) {
-    localQuantities.set(entry.printing_id, (localQuantities.get(entry.printing_id) ?? 0) + entry.quantity);
+    const sourceId = sourceIdMap.get(entry.source_id) ?? null;
+    const key = printingSourceKey(entry.printing_id, sourceId);
+    const group = localGroups.get(key) ?? { first: entry, sourceId, quantity: 0 };
+    group.quantity += entry.quantity;
+    localGroups.set(key, group);
   }
 
   const put = [];
-  for (const [printingId, quantity] of localQuantities) {
+  for (const [key, { first, sourceId, quantity }] of localGroups) {
     const capped = Math.min(quantity, MAX_QUANTITY);
-    const current = existing.get(printingId);
+    const current = existing.get(key);
     if (current) {
       if (capped > current.quantity) {
         put.push(markChanged({ ...current, quantity: capped }, now));
       }
     } else {
-      const source = localEntries.find((e) => e.printing_id === printingId);
       put.push(markChanged({
         id: newId(),
         user_id: userId,
-        printing_id: printingId,
+        printing_id: first.printing_id,
         quantity: capped,
-        condition: source.condition ?? null,
-        note: source.note ?? '',
-        created_at: source.created_at ?? now,
+        source_id: sourceId,
+        condition: first.condition ?? null,
+        note: first.note ?? '',
+        created_at: first.created_at ?? now,
         updated_at: now,
         deleted: false,
         local_rev: 0,
@@ -181,6 +215,21 @@ export function planLocalUpload(localEntries, userEntries, userId, now, newId) {
     }
   }
   return { put, removeIds: localEntries.map((e) => e.id) };
+}
+
+// Plan für "Lokale Quellen hochladen": Quellen ohne Konto bekommen den Nutzer und neue IDs
+// (wie Decks). Liefert { put, removeIds, idMap } – idMap (alte ID → neue ID) braucht
+// planLocalUpload, damit die Karten weiter auf ihre Quelle zeigen.
+export function planLocalSourceUpload(localSources, userId, now, newId) {
+  const idMap = new Map();
+  const put = [];
+  for (const source of localSources) {
+    if (source.deleted) continue;
+    const id = newId();
+    idMap.set(source.id, id);
+    put.push(markChanged({ ...source, id, user_id: userId, deleted: false, local_rev: 0 }, now));
+  }
+  return { put, removeIds: localSources.map((source) => source.id), idMap };
 }
 
 // Plan für "Lokale Decks hochladen": Decks ohne Konto bekommen den Nutzer und neue IDs.
@@ -193,6 +242,18 @@ export function planLocalDeckUpload(localDecks, userId, now, newId) {
       .map((deck) => markChanged({ ...deck, id: newId(), user_id: userId, deleted: false, local_rev: 0 }, now)),
     removeIds: localDecks.map((deck) => deck.id),
   };
+}
+
+// Sammlungseinträge, die auf eine Quelle verweisen, die es nicht (mehr) gibt, z. B. weil
+// sie auf einem anderen Gerät gelöscht wurde, während hier offline Karten dazukamen.
+// Diese Einträge bekommen "Herkunft unbekannt". Sonst würde der Server sie ablehnen.
+//   entries   = alle lokalen Einträge EINES Nutzers
+//   sourceIds = Set der IDs aller vorhandenen Quellen dieses Nutzers
+// Liefert die Einträge, die geändert gespeichert werden müssen.
+export function planOrphanSourceFix(entries, sourceIds, now) {
+  return entries
+    .filter((entry) => !entry.deleted && entry.source_id && !sourceIds.has(entry.source_id))
+    .map((entry) => markChanged({ ...entry, source_id: null }, now));
 }
 
 // Markiert einen Eintrag als lokal geändert (muss hochgeladen werden).
