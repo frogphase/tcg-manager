@@ -1379,3 +1379,31 @@ a.button {
   margin: 0;
   font-size: 1rem;
 }
+
+/* Schnellerfassung: Auswahl der Herkunft und Link "+ Neue Quelle" in einer Zeile */
+.quick-source-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.quick-source-row select {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Aktive Quelle: Akzentfarbe, damit man sie beim Erfassen nicht übersieht */
+.quick-source-row select.is-active {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.quick-source-new {
+  flex-shrink: 0;
+  min-height: var(--touch);
+  display: flex;
+  align-items: center;
+  color: var(--accent);
+  white-space: nowrap;
+}

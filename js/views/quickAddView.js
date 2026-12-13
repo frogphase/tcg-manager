@@ -2,14 +2,17 @@
 // Set und Finish einmal wählen, dann nur noch Namen tippen und "+" (oder Enter).
 // Daten kommen nur über storage.js, Suchen/Sortieren nur über logic/.
 
-import { getAllCards, getAllPrintings, getCollection, changeQuantity, getMeta, setMeta } from '../storage.js';
+import {
+  getAllCards, getAllPrintings, getCollection, getSources, changeQuantity, getMeta, setMeta,
+} from '../storage.js';
+import { sortSources } from '../logic/sources.js';
 import { buildSearchEntries, getFilterOptions } from '../logic/filter.js';
 import { parseQuickInput, findQuickMatches } from '../logic/quickAdd.js';
 import { quantitiesByPrinting } from '../logic/stats.js';
 import { make, printingLabel, productLabel } from './cardList.js';
 import { fillSelect } from './ui.js';
 
-const SETTINGS_KEY = 'quickAddSettings';   // gemerkte Auswahl { setCode, finish } (in "meta")
+const SETTINGS_KEY = 'quickAddSettings';   // gemerkte Auswahl { setCode, finish, sourceId } (in "meta")
 const DEFAULT_FINISH = 'Standard';         // Vorauswahl, falls es diesen Wert in den Daten gibt
 const SOURCE = 'quickadd';                 // Absender im Signal "collection-changed"
 const HISTORY_SHOWN = 10;                  // so viele Einträge zeigt "Zuletzt erfasst"
@@ -24,7 +27,8 @@ let cardDataDirty = false;     // Kartendaten wurden neu importiert
 let collectionDirty = false;   // Sammlung wurde anderswo geändert
 
 // Verlauf dieser Sitzung, neueste Eingabe zuerst. Liegt nur im Arbeitsspeicher.
-//   [{ id, printingId, cardName, label, amount }]   amount = tatsächlich hinzugefügte Menge
+//   [{ id, printingId, cardName, label, amount, sourceId, sourceName }]
+//   amount = tatsächlich hinzugefügte Menge, sourceId = Herkunft (null = unbekannt)
 let history = [];
 let nextHistoryId = 1;
 
@@ -37,8 +41,8 @@ function loadData() {
   loading ??= (async () => {
     showStatus('Kartendaten werden geladen …');
     try {
-      const [cards, printings, collection, settings] = await Promise.all(
-        [getAllCards(), getAllPrintings(), getCollection(), getMeta(SETTINGS_KEY)]);
+      const [cards, printings, collection, settings, sources] = await Promise.all(
+        [getAllCards(), getAllPrintings(), getCollection(), getMeta(SETTINGS_KEY), getSources()]);
 
       entries = buildSearchEntries(cards, printings);
       quantities = quantitiesByPrinting(collection);
@@ -51,6 +55,7 @@ function loadData() {
         return;
       }
       fillOptions(getFilterOptions(entries), settings ?? {});
+      fillSourceOptions(sources, (settings ?? {}).sourceId);
       render();
     } catch (error) {
       console.error('Schnellerfassung: Daten konnten nicht geladen werden:', error);
@@ -91,10 +96,44 @@ function fillOptions({ sets, finishes }, settings) {
   if (finishes.includes(wantedFinish)) finishSelect.value = wantedFinish;
 }
 
+// Auswahl "Herkunft": unbekannt oder eine meiner Quellen (neueste zuerst).
+//   wantedId = gemerkte Quelle; gibt es sie nicht mehr, gilt "unbekannt"
+function fillSourceOptions(sources, wantedId = el('quick-add-source').value) {
+  const select = el('quick-add-source');
+  fillSelect(select, 'Herkunft: unbekannt',
+    sortSources(sources).map((source) => ({ value: source.id, label: `Herkunft: ${source.name}` })));
+  if (wantedId && sources.some((source) => source.id === wantedId)) select.value = wantedId;
+  markSourceSelect();
+}
+
+// Aktive Quelle farbig hervorheben, damit man sie beim Erfassen nicht übersieht
+function markSourceSelect() {
+  el('quick-add-source').classList.toggle('is-active', el('quick-add-source').value !== '');
+}
+
+// Quellen neu laden (angelegt, gelöscht, Abgleich, anderer Nutzer)
+async function reloadSources() {
+  try {
+    fillSourceOptions(await getSources());
+  } catch (error) {
+    console.error('Schnellerfassung: Quellen konnten nicht geladen werden:', error);
+    showStatus(`Fehler beim Laden der Quellen: ${error.message}`, 'error');
+  }
+}
+
+// Gewählte Herkunft: { id, name } (id null = unbekannt)
+function currentSource() {
+  const select = el('quick-add-source');
+  return select.value
+    ? { id: select.value, name: select.selectedOptions[0].textContent.replace(/^Herkunft: /, '') }
+    : { id: null, name: null };
+}
+
 function saveSettings() {
   setMeta(SETTINGS_KEY, {
     setCode: el('quick-add-set').value,
     finish: el('quick-add-finish').value,
+    sourceId: el('quick-add-source').value,
   }).catch((error) => console.error('Auswahl konnte nicht gemerkt werden:', error));
 }
 
@@ -205,8 +244,9 @@ async function addPrinting(entry, printing) {
   const input = el('quick-add-query');
   const amount = quantity;
   const before = quantities.get(printing.id) ?? 0;
+  const source = currentSource();
   try {
-    const after = await changeQuantity(printing.id, amount);
+    const after = await changeQuantity(printing.id, amount, { sourceId: source.id });
     if (after === 0) {
       quantities.delete(printing.id);
     } else {
@@ -220,6 +260,8 @@ async function addPrinting(entry, printing) {
         cardName: entry.card.name,
         label: printingLabel(printing),
         amount: added,
+        sourceId: source.id,
+        sourceName: source.name,
       });
     }
 
@@ -229,7 +271,8 @@ async function addPrinting(entry, printing) {
     render();
     renderHistory();
 
-    showFeedback(`+${added} ${entry.card.name} (${printingLabel(printing)}) – jetzt ${after}`);
+    const into = source.name ? ` → ${source.name}` : '';
+    showFeedback(`+${added} ${entry.card.name} (${printingLabel(printing)})${into} – jetzt ${after}`);
     navigator.vibrate?.(30);   // kurzes Vibrieren als Bestätigung (wo vorhanden)
     window.dispatchEvent(new CustomEvent('collection-changed', { detail: { source: SOURCE } }));
   } catch (error) {
@@ -253,7 +296,7 @@ function renderHistoryItem(item) {
   const info = make('div', 'quick-info');
   info.append(
     make('div', 'quick-name', `+${item.amount} ${item.cardName}`),
-    make('div', 'quick-sub', item.label)
+    make('div', 'quick-sub', [item.label, item.sourceName].filter(Boolean).join(' · '))
   );
 
   const undoButton = make('button', 'quick-undo', 'Rückgängig');
@@ -270,7 +313,8 @@ function renderHistoryItem(item) {
 async function undo(item, button) {
   button.disabled = true;   // Doppeltipp würde sonst doppelt abziehen
   try {
-    const after = await changeQuantity(item.printingId, -item.amount);
+    // Genau aus der Herkunft abziehen, in die damals gebucht wurde
+    const after = await changeQuantity(item.printingId, -item.amount, { sourceId: item.sourceId ?? null });
     if (after === 0) {
       quantities.delete(item.printingId);
     } else {
@@ -348,6 +392,23 @@ export function initQuickAddView() {
       render();
     });
   }
+  el('quick-add-source').addEventListener('change', () => {
+    markSourceSelect();
+    saveSettings();
+  });
+
+  // Quellen geändert (angelegt, umbenannt, gelöscht, Abgleich): Auswahl auffrischen
+  window.addEventListener('sources-changed', async (event) => {
+    if (!loaded) return;
+    await reloadSources();
+    // Neue Quelle über "+ Neue Quelle" aus diesem Reiter angelegt → gleich auswählen
+    const selectId = event.detail?.selectId;
+    if (selectId && [...el('quick-add-source').options].some((o) => o.value === selectId)) {
+      el('quick-add-source').value = selectId;
+      markSourceSelect();
+      saveSettings();
+    }
+  });
 
   // Kartendaten neu importiert: beim nächsten Anzeigen (oder sofort, wenn sichtbar) neu laden
   window.addEventListener('carddata-changed', () => {
@@ -364,6 +425,8 @@ export function initQuickAddView() {
       history = [];
       renderHistory();
     }
+    // Anderer Nutzer = andere Quellen
+    if (event.detail?.source === 'auth' && loaded) reloadSources();
     if (!loaded) return;
     if (isVisible()) {
       reloadQuantities();

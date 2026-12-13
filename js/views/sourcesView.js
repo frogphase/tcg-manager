@@ -21,6 +21,11 @@ let setNames = null;     // Map set_code → Set-Name, aus den Kartendaten (null
 let setOfPrinting = new Map();   // printing_id → set_code (für die Sammelzuordnung)
 let currentId = null;    // ID der Quelle, die gerade bearbeitet wird (null = neue Quelle)
 let loadToken = 0;       // verhindert, dass ein langsames altes Laden ein neueres überschreibt
+// Wohin nach dem Speichern? Kam man aus "Erfassen" (Link "+ Neue Quelle"), geht es dorthin
+// zurück, und die neue Quelle wird dort gleich ausgewählt. Sonst zur Liste der Quellen.
+const LIST_HASH = '#sammlung/quellen';
+const QUICK_ADD_HASH = '#suche/erfassen';
+let returnHash = LIST_HASH;
 
 const el = (id) => document.getElementById(id);
 const formatNumber = (n) => n.toLocaleString('de-DE');
@@ -180,13 +185,16 @@ async function handleSave(event) {
     note: el('source-note').value,
   };
   try {
+    let selectId = null;
     if (currentId) {
       await updateSource(currentId, fields);
     } else {
-      await createSource(fields);
+      const created = await createSource(fields);
+      // Aus "Erfassen" gekommen: dort gleich die neue Quelle auswählen
+      if (returnHash === QUICK_ADD_HASH) selectId = created.id;
     }
-    window.dispatchEvent(new CustomEvent('sources-changed', { detail: { source: 'sources' } }));
-    location.hash = 'sammlung/quellen';   // zurück zur Liste
+    window.dispatchEvent(new CustomEvent('sources-changed', { detail: { source: 'sources', selectId } }));
+    location.hash = returnHash;   // zurück, woher man kam
   } catch (error) {
     console.error('Quelle konnte nicht gespeichert werden:', error);
     showMessage(messageEl, error.message, 'error');
@@ -310,6 +318,12 @@ export function hideSourcesView() {
 }
 
 export function initSourcesView() {
+  // Merken, von wo aus das Formular geöffnet wurde (oldURL = Adresse vorher)
+  window.addEventListener('hashchange', (event) => {
+    if (!location.hash.startsWith(`${LIST_HASH}/`)) return;
+    const from = new URL(event.oldURL).hash;
+    returnHash = from === QUICK_ADD_HASH ? QUICK_ADD_HASH : LIST_HASH;
+  });
   el('source-form').addEventListener('submit', handleSave);
   el('source-delete-button').addEventListener('click', handleDelete);
   el('source-assign-set').addEventListener('change', updateAssignButton);
