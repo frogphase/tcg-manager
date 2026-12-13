@@ -29,8 +29,14 @@ function toServerError(error) {
     23514: 'Ein Wert ist ungültig (zu lang, zu groß oder leer).', // CHECK-Regel verletzt
     23503: 'Eine Karte verweist auf eine Quelle, die es nicht gibt.', // Verweis (Fremdschlüssel) verletzt
   };
-  return new Error(messages[error?.code] ?? `Fehler vom Server: ${error?.message ?? 'unbekannt'}`);
+  const result = new Error(messages[error?.code] ?? `Fehler vom Server: ${error?.message ?? 'unbekannt'}`);
+  result.code = error?.code;   // Code mitgeben, damit storage.js bestimmte Fälle erkennen kann
+  return result;
 }
+
+// Fehlt die Tabelle auf dem Server? (z. B. SQL-Datei noch nicht im SQL Editor ausgeführt)
+// PGRST205 = PostgREST kennt die Tabelle nicht, 42P01 = Postgres kennt sie nicht.
+export const isMissingTableError = (error) => error?.code === 'PGRST205' || error?.code === '42P01';
 
 // Teilt eine Liste in Stücke der Größe size: [1,2,3,4,5], 2 → [[1,2],[3,4],[5]]
 function chunk(list, size) {
@@ -181,3 +187,18 @@ export async function fetchSources(userId) {
 
 export const upsertSourceRows = (rows) => upsertRows('sources', rows, UPSERT_CHUNK);
 export const deleteSourceRows = (ids) => deleteRows('sources', ids);
+
+// ===== Schlagworte (eigene Tags pro Karte) =====
+
+const CARD_TAG_COLUMNS = 'id,user_id,card_id,tags,created_at,updated_at';
+
+// Alle Schlagwort-Datensätze eines Nutzers.
+export async function fetchCardTags(userId) {
+  await ensureSession();
+  return fetchAllPages((from, to) => getSupabase()
+    .from('card_tags').select(CARD_TAG_COLUMNS).eq('user_id', userId)
+    .order('id').range(from, to));
+}
+
+export const upsertCardTagRows = (rows) => upsertRows('card_tags', rows, UPSERT_CHUNK);
+export const deleteCardTagRows = (ids) => deleteRows('card_tags', ids);

@@ -712,7 +712,8 @@ export async function updateDisplayName(name) {
 const SYNC_DELAY_MS = 1500;
 
 // Alle Tabellen, die abgeglichen werden. Pro Tabelle: lokaler Store, Beschreibung der
-// Server-Felder (logic/sync.js), Funktionen für den Server und das Signal an die Ansichten.
+// Server-Felder (logic/sync.js), Funktionen für den Server, optional ein Plan zum
+// Zusammenführen doppelter Einträge (merge) und das Signal an die Ansichten.
 // Die Reihenfolge ist wichtig: Quellen zuerst, denn Sammlungseinträge verweisen auf sie.
 // Der Server nimmt einen Eintrag nur an, wenn seine Quelle dort schon existiert.
 const SYNC_TABLES = [
@@ -722,7 +723,6 @@ const SYNC_TABLES = [
     fetch: (userId) => remote.fetchSources(userId),
     upsert: (rows) => remote.upsertSourceRows(rows),
     remove: (ids) => remote.deleteSourceRows(ids),
-    mergeDuplicates: false,
     changedEvent: 'sources-changed',
   },
   {
@@ -731,7 +731,7 @@ const SYNC_TABLES = [
     fetch: (userId) => remote.fetchCollection(userId),
     upsert: (rows) => remote.upsertCollectionRows(rows),
     remove: (ids) => remote.deleteCollectionRows(ids),
-    mergeDuplicates: true,   // gleicher Druck doppelt → zusammenführen
+    merge: planDuplicateMerge,   // gleicher Druck doppelt → zusammenführen
     changedEvent: 'collection-changed',
   },
   {
@@ -740,8 +740,19 @@ const SYNC_TABLES = [
     fetch: (userId) => remote.fetchDecks(userId),
     upsert: (rows) => remote.upsertDeckRows(rows),
     remove: (ids) => remote.deleteDeckRows(ids),
-    mergeDuplicates: false,
     changedEvent: 'decks-changed',
+  },
+  {
+    store: 'card_tags',
+    table: CARD_TAGS_TABLE,
+    fetch: (userId) => remote.fetchCardTags(userId),
+    upsert: (rows) => remote.upsertCardTagRows(rows),
+    remove: (ids) => remote.deleteCardTagRows(ids),
+    merge: planTagMerge,     // dieselbe Karte doppelt → Schlagworte zusammenführen
+    changedEvent: 'card-tags-changed',
+    // Neu mit supabase/004_card_tags.sql. Fehlt die Tabelle auf dem Server noch,
+    // bleiben die Schlagworte vorerst nur auf dem Gerät; der Rest gleicht normal ab.
+    optional: true,
   },
 ];
 
@@ -823,11 +834,17 @@ async function runSync() {
     for (const config of SYNC_TABLES) {
       // Vor der Sammlung: Verweise auf nicht mehr vorhandene Quellen lösen (siehe logic/sync.js)
       if (config.store === 'collection') await fixOrphanSources(user.id);
-      await pushChanges(user.id, config);
-      const changed = await pullChanges(user.id, config);
-      // Beim Zusammenführen von Duplikaten können neue offene Änderungen entstehen
-      await pushChanges(user.id, config);
-      if (changed) changedEvents.push(config.changedEvent);
+      try {
+        await pushChanges(user.id, config);
+        const changed = await pullChanges(user.id, config);
+        // Beim Zusammenführen von Duplikaten können neue offene Änderungen entstehen
+        await pushChanges(user.id, config);
+        if (changed) changedEvents.push(config.changedEvent);
+      } catch (error) {
+        if (!(config.optional && remote.isMissingTableError(error))) throw error;
+        console.warn(`Tabelle "${config.store}" fehlt auf dem Server (SQL-Datei noch nicht ausgeführt). ` +
+          'Die Daten bleiben vorerst nur auf diesem Gerät.');
+      }
     }
 
     const now = new Date().toISOString();
@@ -900,11 +917,12 @@ async function pullChanges(userId, config) {
   ];
   await Promise.all(operations);
 
-  // Doppelte Einträge für denselben Druck zusammenführen (nur Sammlung, siehe logic/sync.js)
+  // Doppelte Einträge zusammenführen (Sammlung: gleicher Druck, Schlagworte: gleiche Karte;
+  // siehe logic/sync.js)
   let merged = [];
-  if (config.mergeDuplicates) {
+  if (config.merge) {
     const afterPull = await store.index('user_id').getAll(userId);
-    merged = planDuplicateMerge(afterPull, new Date().toISOString());
+    merged = config.merge(afterPull, new Date().toISOString());
   }
   await finish(tx, merged.map((entry) => store.put(entry)));
 
