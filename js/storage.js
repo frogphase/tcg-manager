@@ -14,18 +14,20 @@ import { getActiveUser } from './auth.js';
 import * as remote from './remoteStore.js';
 import {
   planPull, planDuplicateMerge, planLocalUpload, planLocalDeckUpload, planLocalSourceUpload,
-  planOrphanSourceFix, markChanged, toServerRow, fromServerRow, MAX_QUANTITY,
-  COLLECTION_TABLE, DECKS_TABLE, SOURCES_TABLE,
+  planOrphanSourceFix, planTagMerge, planLocalTagUpload, markChanged, toServerRow, fromServerRow, MAX_QUANTITY,
+  COLLECTION_TABLE, DECKS_TABLE, SOURCES_TABLE, CARD_TAGS_TABLE,
 } from './logic/sync.js';
 import { normalizeDeckCards, MAX_DECK_NAME_LENGTH, MAX_DECK_NOTE_LENGTH } from './logic/decks.js';
 import { cleanSourceFields, planQuantityChange, planAssignUnknown } from './logic/sources.js';
+import { cleanTags } from './logic/tags.js';
 
 const DB_NAME = 'sorcery-manager';
 // Bei jeder Änderung am Aufbau der Datenbank (neuer Store, neuer Index) wird die Version erhöht
 // und unten in upgrade() ein neuer Block "if (oldVersion < X)" ergänzt.
 // Version 2: Store "decks"
 // Version 3: Store "sources" (Herkunft der Karten), Index source_id in "collection"
-const DB_VERSION = 3;
+// Version 4: Store "card_tags" (eigene Schlagworte pro Karte)
+const DB_VERSION = 4;
 
 // Die geöffnete Datenbank merken, damit sie nur einmal geöffnet wird.
 let dbPromise = null;
@@ -65,6 +67,12 @@ function getDB() {
           // unbekannt) tauchen in diesem Index einfach nicht auf. Bestehende Einträge
           // bleiben unverändert und gelten damit als "Herkunft unbekannt".
           transaction.objectStore('collection').createIndex('source_id', 'source_id');
+        }
+        if (oldVersion < 4) {
+          // Eigene Schlagworte: ein Datensatz pro Nutzer und Karte. Schlüssel = eigene UUID.
+          const cardTags = db.createObjectStore('card_tags', { keyPath: 'id' });
+          cardTags.createIndex('user_id', 'user_id');
+          cardTags.createIndex('card_id', 'card_id');
         }
       },
       // Eine andere geöffnete Seite der App hat noch die alte Version offen und blockiert
@@ -580,6 +588,52 @@ export async function assignUnknownToSource(sourceId, printingIds) {
   }
 }
 
+// ===== Schlagworte (eigene Tags pro Karte) =====
+// Ein Datensatz: { id, user_id, card_id, tags: ["removal", …], created_at, updated_at }
+// Pro Nutzer und Karte höchstens einer (Duplikate nach Offline-Phasen führt der Abgleich zusammen).
+// Angemeldet werden Schlagworte wie Decks mit dem Server abgeglichen.
+
+// Alle Schlagwort-Datensätze des aktuellen Nutzers (ohne gelöschte).
+export async function getCardTags() {
+  const db = await getDB();
+  const rows = await db.getAllFromIndex('card_tags', 'user_id', currentUserId());
+  return rows.filter((row) => !row.deleted);
+}
+
+// Setzt die Schlagworte einer Karte (ersetzt die bisherige Liste). Leere Liste = alle entfernen.
+// Liefert die gespeicherte, bereinigte Liste. Lesen und Schreiben in EINER Transaktion.
+export async function setCardTags(cardId, tags) {
+  const userId = currentUserId();
+  const synced = isSynced(userId);
+  const cleaned = cleanTags(tags);   // vor der Transaktion prüfen (wirft bei Fehlern)
+  const now = new Date().toISOString();
+  const db = await getDB();
+  const tx = db.transaction('card_tags', 'readwrite');
+
+  try {
+    const rows = (await tx.store.index('card_id').getAll(cardId))
+      .filter((row) => row.user_id === userId && !row.deleted);
+    const [row, ...extras] = rows;   // Duplikate (selten) gleich mit aufräumen
+    const remove = cleaned.length === 0 ? rows : extras;
+    for (const old of remove) {
+      if (synced) await tx.store.put(markChanged({ ...old, deleted: true }, now));
+      else await tx.store.delete(old.id);
+    }
+    if (cleaned.length > 0) {
+      const updated = row
+        ? { ...row, tags: cleaned, updated_at: now }
+        : { id: crypto.randomUUID(), user_id: userId, card_id: cardId, tags: cleaned, created_at: now, updated_at: now };
+      await tx.store.put(synced ? markChanged(updated, now) : updated);
+    }
+    await tx.done;
+    if (synced) requestSync();
+    return cleaned;
+  } catch (error) {
+    tx.done.catch(() => {});
+    throw error;
+  }
+}
+
 // ===== Verwaltungsinfos =====
 
 // Liefert undefined, wenn es den Eintrag noch nicht gibt.
@@ -924,7 +978,20 @@ export async function uploadLocalCollection() {
     ...deckPlan.removeIds.map((id) => deckTx.store.delete(id)),
   ]);
 
+  // Schlagworte ohne Konto übernehmen (pro Karte mit vorhandenen vereinigt, siehe planLocalTagUpload)
+  const tagTx = db.transaction('card_tags', 'readwrite');
+  const [localTags, userTags] = await Promise.all([
+    tagTx.store.index('user_id').getAll(LOCAL_USER_ID),
+    tagTx.store.index('user_id').getAll(user.id),
+  ]);
+  const tagPlan = planLocalTagUpload(localTags, userTags, user.id, new Date().toISOString(), () => crypto.randomUUID());
+  await finish(tagTx, [
+    ...tagPlan.removeIds.map((id) => tagTx.store.delete(id)),
+    ...tagPlan.put.map((row) => tagTx.store.put(row)),
+  ]);
+
   window.dispatchEvent(new CustomEvent('sources-changed', { detail: { source: 'upload' } }));
+  window.dispatchEvent(new CustomEvent('card-tags-changed', { detail: { source: 'upload' } }));
   window.dispatchEvent(new CustomEvent('collection-changed', { detail: { source: 'upload' } }));
   window.dispatchEvent(new CustomEvent('decks-changed', { detail: { source: 'upload' } }));
   try {

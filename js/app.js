@@ -107,6 +107,7 @@ try {
     if (changed) {
       window.dispatchEvent(new CustomEvent('collection-changed', { detail: { source: 'auth' } }));
       window.dispatchEvent(new CustomEvent('decks-changed', { detail: { source: 'auth' } }));
+      window.dispatchEvent(new CustomEvent('card-tags-changed', { detail: { source: 'auth' } }));
     }
     requestSync(0);
   });

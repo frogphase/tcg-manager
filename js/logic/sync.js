@@ -9,6 +9,7 @@
 //                 ob ein Eintrag während des Hochladens noch einmal geändert wurde.
 
 import { normalizeDeckCards } from './decks.js';
+import { compareText } from './sort.js';
 
 // Höchste erlaubte Anzahl pro Sammlungseintrag (wie in der Datenbank)
 export const MAX_QUANTITY = 9999;
@@ -72,6 +73,22 @@ export const SOURCES_TABLE = {
       name: row.name ?? '',
       acquired_on: row.acquired_on ?? null,   // Text "JJJJ-MM-TT" oder null
       note: row.note ?? '',
+      created_at: normalizeTime(row.created_at),
+      updated_at: normalizeTime(row.updated_at),
+    };
+  },
+};
+
+// Eigene Schlagworte pro Karte (supabase/004_card_tags.sql). Die Liste wird sortiert,
+// damit gleiche Schlagworte in anderer Reihenfolge als gleich gelten.
+export const CARD_TAGS_TABLE = {
+  fields: ['id', 'user_id', 'card_id', 'tags', 'created_at', 'updated_at'],
+  normalize(row) {
+    return {
+      id: row.id,
+      user_id: row.user_id,
+      card_id: row.card_id,
+      tags: [...(Array.isArray(row.tags) ? row.tags : [])].sort(compareText),
       created_at: normalizeTime(row.created_at),
       updated_at: normalizeTime(row.updated_at),
     };
@@ -230,6 +247,47 @@ export function planLocalSourceUpload(localSources, userId, now, newId) {
     put.push(markChanged({ ...source, id, user_id: userId, deleted: false, local_rev: 0 }, now));
   }
   return { put, removeIds: localSources.map((source) => source.id), idMap };
+}
+
+// Sonderfall wie bei planDuplicateMerge: Dieselbe Karte bekam offline auf zwei Geräten
+// Schlagworte. Dann gibt es zwei Datensätze für die Karte. Wir behalten den ältesten,
+// geben ihm alle Schlagworte beider Datensätze und markieren die anderen als gelöscht.
+//   rows = alle lokalen Schlagwort-Datensätze EINES Nutzers
+// Liefert die Datensätze, die geändert gespeichert werden müssen.
+export function planTagMerge(rows, now) {
+  const byCard = new Map();
+  for (const row of rows) {
+    if (row.deleted) continue;
+    byCard.set(row.card_id, [...(byCard.get(row.card_id) ?? []), row]);
+  }
+  const put = [];
+  for (const group of byCard.values()) {
+    if (group.length < 2) continue;
+    group.sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+    const [keeper, ...extras] = group;
+    const tags = [...new Set(group.flatMap((row) => row.tags))].sort(compareText);
+    put.push(markChanged({ ...keeper, tags }, now));
+    for (const extra of extras) put.push(markChanged({ ...extra, deleted: true }, now));
+  }
+  return put;
+}
+
+// Plan für "Lokale Schlagworte hochladen": Datensätze ohne Konto werden dem Nutzer zugeordnet.
+// Hat der Nutzer für eine Karte schon Schlagworte, werden beide Listen vereinigt.
+// Liefert { put, removeIds } wie planLocalDeckUpload.
+export function planLocalTagUpload(localRows, userRows, userId, now, newId) {
+  const userByCard = new Map(userRows.filter((r) => !r.deleted).map((r) => [r.card_id, r]));
+  const put = [];
+  for (const row of localRows) {
+    if (row.deleted) continue;
+    const existing = userByCard.get(row.card_id);
+    const merged = existing
+      ? { ...existing, tags: [...new Set([...existing.tags, ...row.tags])].sort(compareText) }
+      : { ...row, id: newId(), user_id: userId, deleted: false, local_rev: 0 };
+    userByCard.set(row.card_id, merged);
+    put.push(markChanged(merged, now));
+  }
+  return { put, removeIds: localRows.map((row) => row.id) };
 }
 
 // Plan für "Lokale Decks hochladen": Decks ohne Konto bekommen den Nutzer und neue IDs.
