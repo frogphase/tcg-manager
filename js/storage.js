@@ -1003,7 +1003,7 @@ async function runSync() {
         if (changed) changedEvents.push(config.changedEvent);
       } catch (error) {
         if (!(config.optional && remote.isMissingTableError(error))) throw error;
-        console.warn(`Tabelle "${config.store}" fehlt auf dem Server (SQL-Datei noch nicht ausgeführt). ` +
+        console.warn(`Tabelle "${config.store}" oder eine Spalte fehlt auf dem Server (SQL-Datei noch nicht ausgeführt). ` +
           'Die Daten bleiben vorerst nur auf diesem Gerät.');
       }
     }

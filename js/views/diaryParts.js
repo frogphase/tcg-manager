@@ -3,11 +3,14 @@
 // - renderDiaryMonths:   Einträge nach Monaten gruppiert ("Dezember 2026")
 // - diaryItemHead:       Kopf eines Eintrags: links groß der Tag, rechts Titel und Zusatzinfos
 // - renderSnapshotCards: Kartenliste eines eingefrorenen Deck-Stands, nach Bereichen
+// - kindTag:             farbiges Etikett für den Typ (Kauf, Event …)
+// - renderEntrySections: Leseansicht eines Eintrags (nur ausgefüllte Bausteine)
 // - snapshotInfoText:    "Stand vom 13.12.2026, 20:15 · Avatar 1/1 · Spellbook 60/60 …"
 // Alles kommt per textContent/createElement in die Seite, nie als HTML.
 
 import {
-  groupByMonth, dateParts, entryMetaParts, matchRecord, recordText, MATCH_RESULT_LABELS,
+  groupByMonth, dateParts, entryMetaParts, matchRecord, recordText, MATCH_RESULT_LABELS, MATCH_RESULT_SHORT,
+  DIARY_KIND_LABELS,
 } from '../logic/diary.js';
 import { groupDeckCards, countSections, deckCountsText, SECTION_LABELS } from '../logic/decks.js';
 import { make } from './cardList.js';
@@ -21,7 +24,11 @@ export function diaryItemHead(entry) {
   day.append(make('span', 'diary-day-number', String(parts.day)), make('span', 'diary-weekday', parts.weekday));
 
   const text = make('span', 'diary-item-text');
-  text.append(make('span', 'diary-item-title', entry.title));
+  const titleRow = make('span', 'diary-item-title-row');
+  const tag = kindTag(entry.kind);
+  if (tag) titleRow.append(tag);
+  titleRow.append(make('span', 'diary-item-title', entry.title));
+  text.append(titleRow);
   const meta = entryMetaParts(entry);
   if (meta.length > 0) text.append(make('span', 'diary-item-meta', meta.join(' · ')));
 
@@ -75,30 +82,88 @@ export function renderSnapshotCards(snapshot, cardsById) {
   return wrapper;
 }
 
-// Inhalt eines Eintrags zum Lesen (Tagebuch eines Freundes): alle ausgefüllten Bausteine.
+// Farbiges Etikett für den Typ eines Eintrags, z. B. "Kauf". null = kein Typ → null.
+export function kindTag(kind) {
+  if (!kind) return null;
+  return make('span', `diary-kind diary-kind-${kind}`, DIARY_KIND_LABELS[kind] ?? kind);
+}
+
+// Ein Abschnitt der Leseansicht: Überschrift und Inhalt in einem Kasten
+function readSection(title, ...content) {
+  const section = make('section', 'diary-read-section');
+  section.append(make('h3', 'diary-read-title', title), ...content.filter(Boolean));
+  return section;
+}
+
+// Liste der Matches: farbiges S/N/U, dahinter "gegen Gegner"
+function renderMatchList(matches) {
+  const list = make('ol', 'diary-match-readonly');
+  list.append(...matches.map((m) => {
+    const item = make('li', 'diary-match-read');
+    const badge = make('span', `diary-result-badge diary-result-${m.result}`, MATCH_RESULT_SHORT[m.result]);
+    badge.setAttribute('aria-hidden', 'true');
+    item.append(badge, make('span', '', m.opponent
+      ? `${MATCH_RESULT_LABELS[m.result]} gegen ${m.opponent}`
+      : MATCH_RESULT_LABELS[m.result]));
+    return item;
+  }));
+  return list;
+}
+
+// Inhalt eines Eintrags zum Lesen: nur die ausgefüllten Bausteine, jeder in einem Kasten.
+//   context.cardsById  Karten (für die Liste des Deck-Stands)
+//   context.deckExtra  zusätzliche Elemente im Deck-Kasten (eigenes Tagebuch: Vergleich, Knöpfe)
+//   context.source     Elemente für den Kasten "Kauf / Herkunft" (null = nicht anzeigen)
+//   context.emptyText  Text, wenn nichts ausgefüllt ist
+// Liefert eine Liste von Elementen.
+export function renderEntrySections(entry, context) {
+  const sections = [];
+
+  // Kurze Fakten: Ort, Platzierung, Bilanz
+  const facts = [];
+  const fact = (label, value) => {
+    const row = make('div', 'diary-fact');
+    row.append(make('span', 'diary-fact-label', label), make('span', 'diary-fact-value', value));
+    return row;
+  };
+  if (entry.place) facts.push(fact('Ort / Event', entry.place));
+  if (entry.placement) facts.push(fact('Platzierung', entry.placement));
+  if (entry.matches.length > 0) {
+    const r = matchRecord(entry.matches);
+    const parts = [`${r.win} ${r.win === 1 ? 'Sieg' : 'Siege'}`, `${r.loss} ${r.loss === 1 ? 'Niederlage' : 'Niederlagen'}`];
+    if (r.draw > 0) parts.push(`${r.draw} Unentschieden`);
+    facts.push(fact('Bilanz', parts.join(' · ')));
+  }
+  if (facts.length > 0) {
+    const box = make('div', 'diary-facts');
+    box.append(...facts);
+    sections.push(box);
+  }
+
+  if (entry.matches.length > 0) sections.push(readSection('Matches', renderMatchList(entry.matches)));
+
+  if (entry.deck_snapshot) {
+    const snapshot = entry.deck_snapshot;
+    const details = make('details', 'diary-snapshot-details');
+    details.append(make('summary', '', 'Liste von damals ansehen'), renderSnapshotCards(snapshot, context.cardsById));
+    sections.push(readSection('Deck',
+      make('p', 'diary-read-deck-name', snapshot.name),
+      make('p', 'hint', snapshotInfoText(snapshot)),
+      ...(context.deckExtra ?? []),
+      details));
+  }
+
+  if (context.source) sections.push(readSection('Kauf / Herkunft', ...context.source));
+
+  if (entry.note) sections.push(readSection('Notiz', make('p', 'diary-read-note', entry.note)));
+
+  if (sections.length === 0) sections.push(make('p', 'hint diary-read-empty', context.emptyText ?? 'Keine weiteren Angaben.'));
+  return sections;
+}
+
+// Inhalt eines Eintrags zum Lesen (Tagebuch eines Freundes, aufgeklappt unter der Zeile)
 export function renderEntryBody(entry, cardsById) {
   const body = make('div', 'diary-entry-body');
-  const line = (label, value) => {
-    const p = make('p', 'diary-entry-line');
-    p.append(make('span', 'diary-entry-label', `${label}: `), value);
-    return p;
-  };
-  if (entry.place) body.append(line('Ort / Event', entry.place));
-  if (entry.placement) body.append(line('Platzierung', entry.placement));
-  if (entry.matches.length > 0) {
-    const list = make('ol', 'diary-match-readonly');
-    list.append(...entry.matches.map((m) => make('li', `diary-result-${m.result}`,
-      m.opponent ? `${MATCH_RESULT_LABELS[m.result]} gegen ${m.opponent}` : MATCH_RESULT_LABELS[m.result])));
-    body.append(make('p', 'diary-entry-label', 'Matches:'), list);
-  }
-  if (entry.note) body.append(make('p', 'deck-note', entry.note));
-  if (entry.deck_snapshot) {
-    const details = make('details', 'diary-snapshot-details');
-    details.append(make('summary', '', `Deck: ${entry.deck_snapshot.name}`),
-      make('p', 'hint', snapshotInfoText(entry.deck_snapshot)),
-      renderSnapshotCards(entry.deck_snapshot, cardsById));
-    body.append(details);
-  }
-  if (body.childElementCount === 0) body.append(make('p', 'hint', 'Keine weiteren Angaben.'));
+  body.append(...renderEntrySections(entry, { cardsById }));
   return body;
 }

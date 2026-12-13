@@ -34,9 +34,11 @@ function toServerError(error) {
   return result;
 }
 
-// Fehlt die Tabelle auf dem Server? (z. B. SQL-Datei noch nicht im SQL Editor ausgeführt)
-// PGRST205 = PostgREST kennt die Tabelle nicht, 42P01 = Postgres kennt sie nicht.
-export const isMissingTableError = (error) => error?.code === 'PGRST205' || error?.code === '42P01';
+// Fehlt die Tabelle oder eine Spalte auf dem Server? (z. B. SQL-Datei noch nicht im SQL Editor
+// ausgeführt). PGRST205 = PostgREST kennt die Tabelle nicht, 42P01 = Postgres kennt sie nicht,
+// PGRST204 = PostgREST kennt eine Spalte nicht, 42703 = Postgres kennt sie nicht.
+const MISSING_SCHEMA_CODES = ['PGRST205', '42P01', 'PGRST204', '42703'];
+export const isMissingTableError = (error) => MISSING_SCHEMA_CODES.includes(error?.code);
 
 // Teilt eine Liste in Stücke der Größe size: [1,2,3,4,5], 2 → [[1,2],[3,4],[5]]
 function chunk(list, size) {
@@ -205,7 +207,7 @@ export const deleteCardTagRows = (ids) => deleteRows('card_tags', ids);
 
 // ===== Tagebuch =====
 
-const DIARY_COLUMNS = 'id,user_id,entry_date,title,place,deck_id,deck_snapshot,matches,source_id,placement,note,created_at,updated_at';
+const DIARY_COLUMNS = 'id,user_id,entry_date,title,kind,place,deck_id,deck_snapshot,matches,source_id,placement,note,created_at,updated_at';
 // Ein Eintrag kann einen ganzen Deck-Stand enthalten (bis 64 KB), deshalb wenige pro Anfrage
 const DIARY_UPSERT_CHUNK = 20;
 

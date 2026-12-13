@@ -9,7 +9,7 @@
 //                 ob ein Eintrag während des Hochladens noch einmal geändert wurde.
 
 import { normalizeDeckCards } from './decks.js';
-import { normalizeMatches, normalizeSnapshot } from './diary.js';
+import { normalizeMatches, normalizeSnapshot, normalizeKind } from './diary.js';
 import { compareText } from './sort.js';
 
 // Höchste erlaubte Anzahl pro Sammlungseintrag (wie in der Datenbank)
@@ -100,7 +100,7 @@ export const CARD_TAGS_TABLE = {
 // Kartenliste eines Decks (JSON vom Server, evtl. in anderer Reihenfolge der Felder).
 // deck_id darf auf ein gelöschtes Deck zeigen: Der Stand im Eintrag bleibt trotzdem erhalten.
 export const DIARY_TABLE = {
-  fields: ['id', 'user_id', 'entry_date', 'title', 'place', 'deck_id', 'deck_snapshot', 'matches',
+  fields: ['id', 'user_id', 'entry_date', 'title', 'kind', 'place', 'deck_id', 'deck_snapshot', 'matches',
     'source_id', 'placement', 'note', 'created_at', 'updated_at'],
   normalize(row) {
     return {
@@ -108,6 +108,7 @@ export const DIARY_TABLE = {
       user_id: row.user_id,
       entry_date: row.entry_date,             // Text "JJJJ-MM-TT"
       title: row.title ?? '',
+      kind: normalizeKind(row.kind),          // Typ (Kauf, Event …), null = keiner
       place: row.place ?? '',
       deck_id: row.deck_id ?? null,
       deck_snapshot: normalizeSnapshot(row.deck_snapshot),

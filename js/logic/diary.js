@@ -6,6 +6,7 @@
 //     id, user_id,
 //     entry_date: '2026-12-13',          // Pflicht, Format JJJJ-MM-TT
 //     title: 'Spieleabend, 3 Matches',   // Pflicht
+//     kind: 'play',                      // Typ (siehe DIARY_KINDS), null = kein Typ
 //     place: '',                         // Ort / Event, '' = keine Angabe
 //     deck_id: null,                     // gespieltes Deck (kann später gelöscht sein)
 //     deck_snapshot: null,               // eingefrorener Stand des Decks, siehe makeDeckSnapshot
@@ -33,6 +34,21 @@ export const MAX_DIARY_NOTE_LENGTH = 4000;
 export const MAX_DIARY_MATCHES = 30;
 export const MAX_OPPONENT_LENGTH = 60;
 const MAX_SNAPSHOT_NAME_LENGTH = 60;   // wie ein Deckname
+
+// Typen eines Eintrags, in dieser Reihenfolge angezeigt. Jeder Typ hat eine eigene Farbe
+// (CSS-Klasse "diary-kind-<typ>"). Neue Typen hier und in style.css ergänzen; die Datenbank
+// prüft nur die Länge (supabase/006_diary_kind.sql), damit dafür kein SQL nötig ist.
+export const DIARY_KINDS = ['play', 'event', 'purchase', 'trade', 'other'];
+export const DIARY_KIND_LABELS = {
+  play: 'Spielen',
+  event: 'Event',
+  purchase: 'Kauf',
+  trade: 'Tausch',
+  other: 'Sonstiges',
+};
+
+// Unbekannte Typen (z. B. aus einer neueren App-Version) gelten als "kein Typ"
+export const normalizeKind = (kind) => (DIARY_KINDS.includes(kind) ? kind : null);
 
 // Mögliche Ergebnisse eines Matches, in dieser Reihenfolge angezeigt
 export const MATCH_RESULTS = ['win', 'loss', 'draw'];
@@ -71,7 +87,7 @@ export function makeDeckSnapshot(deck, now) {
 }
 
 // Prüft und bereinigt die Felder, die man selbst eingibt.
-// Liefert { entry_date, title, place, placement, note, matches }. Wirft einen Fehler mit
+// Liefert { entry_date, title, kind, place, placement, note, matches }. Wirft einen Fehler mit
 // verständlicher Meldung, wenn etwas nicht passt.
 export function cleanDiaryFields(input) {
   const title = cleanText(input.title);
@@ -101,7 +117,10 @@ export function cleanDiaryFields(input) {
     throw new Error(`Ein Gegner darf höchstens ${MAX_OPPONENT_LENGTH} Zeichen lang sein.`);
   }
 
-  return { entry_date: entryDate, title, place, placement, note, matches: normalizeMatches(rawMatches) };
+  return {
+    entry_date: entryDate, title, kind: normalizeKind(input.kind), place, placement, note,
+    matches: normalizeMatches(rawMatches),
+  };
 }
 
 // ===== Anzeigen und Zählen =====
@@ -147,6 +166,15 @@ export function dateParts(isoDate) {
     month: `${MONTH_NAMES[month - 1]} ${year}`,
     monthKey: isoDate.slice(0, 7),
   };
+}
+
+const WEEKDAY_LONG = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+
+// "2026-12-13" → "Sonntag, 13. Dezember 2026"
+export function formatLongDate(isoDate) {
+  const [year, month, day] = isoDate.split('-').map(Number);
+  const weekday = WEEKDAY_LONG[new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
+  return `${weekday}, ${day}. ${MONTH_NAMES[month - 1]} ${year}`;
 }
 
 // "2026-12-13" → "13.12.2026"

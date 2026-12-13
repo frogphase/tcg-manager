@@ -1,6 +1,8 @@
 // diaryView.js – Ansicht "Tagebuch" (wie ein Film-Tagebuch: schnell eintragen, Details nach Lust):
 // - #tagebuch        Schnell-Eintrag (nur Datum und Titel) und alle Einträge nach Monaten
-// - #tagebuch/<id>   ein Eintrag: Datum, Titel und aufklappbare Bausteine, alle optional:
+// - #tagebuch/<id>   ein Eintrag zum Lesen: Typ, Datum, Titel und die ausgefüllten Bausteine,
+//                    dazu der Knopf "Bearbeiten"
+// - #tagebuch/<id>/bearbeiten  Formular: Typ, Datum, Titel und aufklappbare Bausteine, alle optional:
 //                    Ort / Event, Deck (mit eingefrorenem Stand), Matches, Platzierung,
 //                    Kauf / Herkunft (verknüpfte Quelle) und Notiz
 // Daten nur über storage.js, Prüfen/Zählen/Sortieren nur über logic/diary.js.
@@ -10,8 +12,8 @@ import {
   getDecks, getSources, createSource, getCollection, getAllCards, getAllPrintings,
 } from '../storage.js';
 import {
-  recordText, deckDiff, todayIso, MATCH_RESULTS, MATCH_RESULT_LABELS, MATCH_RESULT_SHORT,
-  MAX_DIARY_MATCHES, MAX_OPPONENT_LENGTH,
+  recordText, deckDiff, todayIso, formatLongDate, MATCH_RESULTS, MATCH_RESULT_LABELS, MATCH_RESULT_SHORT,
+  MAX_DIARY_MATCHES, MAX_OPPONENT_LENGTH, DIARY_KINDS, DIARY_KIND_LABELS,
 } from '../logic/diary.js';
 import { sortDecks } from '../logic/decks.js';
 import { copiesBySource, kindSuggestions, sortSources, formatSourceDate } from '../logic/sources.js';
@@ -19,13 +21,17 @@ import { buildSearchEntries, getFilterOptions } from '../logic/filter.js';
 import { make } from './cardList.js';
 import { fillSelect, showMessage, lockButton } from './ui.js';
 import { copyDeckList } from './deckParts.js';
-import { diaryItemHead, renderDiaryMonths, renderSnapshotCards, snapshotInfoText } from './diaryParts.js';
+import {
+  diaryItemHead, renderDiaryMonths, renderEntrySections, snapshotInfoText, kindTag,
+} from './diaryParts.js';
 
 // Kartendaten, einmal geladen: { cardsById, setNames }
 let cardData = null;
 let currentId = null;      // angezeigter Eintrag (null = Liste)
+let currentMode = 'read';  // 'read' (Leseansicht) oder 'edit' (Formular)
 let current = null;        // { entry, decks, sources, copies } des angezeigten Eintrags
 let formMatches = [];      // Matches im Formular (noch nicht gespeichert)
+const EDIT_PART = 'bearbeiten';   // #tagebuch/<id>/bearbeiten = Formular
 let loadToken = 0;         // gegen veraltete Antworten (wie in den anderen Ansichten)
 
 const el = (id) => document.getElementById(id);
@@ -79,14 +85,46 @@ async function showList() {
   }
 }
 
-// Schnell-Eintrag: nur Datum und Titel
+// ===== Typ-Auswahl (Tipp-Knöpfe) =====
+
+// Baut die Knöpfe für die Typen in container. Ein Typ ist gewählt (aria-pressed="true"),
+// nochmal antippen hebt die Auswahl auf (= kein Typ).
+function buildKindPicker(container) {
+  container.replaceChildren(...DIARY_KINDS.map((kind) => {
+    const button = make('button', `diary-kind-option diary-kind-${kind}`, DIARY_KIND_LABELS[kind]);
+    button.type = 'button';
+    button.dataset.kind = kind;
+    button.setAttribute('aria-pressed', 'false');
+    button.addEventListener('click', () => {
+      setPickedKind(container, button.getAttribute('aria-pressed') === 'true' ? null : kind);
+    });
+    return button;
+  }));
+}
+
+function setPickedKind(container, kind) {
+  for (const button of container.children) {
+    button.setAttribute('aria-pressed', String(button.dataset.kind === kind));
+  }
+}
+
+function pickedKind(container) {
+  return [...container.children].find((b) => b.getAttribute('aria-pressed') === 'true')?.dataset.kind ?? null;
+}
+
+// Schnell-Eintrag: nur Datum und Titel, optional der Typ
 async function handleQuickSubmit(event) {
   event.preventDefault();
   const messageEl = el('diary-quick-message');
   const unlock = lockButton(el('diary-quick-button'), 'Speichere …');
   try {
-    await createDiaryEntry({ entry_date: el('diary-quick-date').value, title: el('diary-quick-title').value });
+    await createDiaryEntry({
+      entry_date: el('diary-quick-date').value,
+      title: el('diary-quick-title').value,
+      kind: pickedKind(el('diary-quick-kind')),
+    });
     el('diary-quick-title').value = '';
+    setPickedKind(el('diary-quick-kind'), null);
     showMessage(messageEl, 'Eingetragen. Tippe den Eintrag an, um Details zu ergänzen.', 'success');
     await showList();
   } catch (error) {
@@ -99,17 +137,22 @@ async function handleQuickSubmit(event) {
 
 // ===== Ein Eintrag =====
 
-async function showEntry(id) {
+// mode: 'read' (Leseansicht) oder 'edit' (Formular)
+async function showEntry(id, mode) {
   const token = ++loadToken;
-  const sameEntry = currentId === id;
   currentId = id;
+  currentMode = mode;
   el('diary-overview').hidden = true;
   el('diary-detail').hidden = false;
-  if (!sameEntry) {
-    el('diary-form').hidden = true;
-    el('diary-delete-button').hidden = true;
-    ['diary-save-message', 'diary-delete-message', 'diary-source-message'].forEach((m) => showMessage(el(m), ''));
-  }
+  el('diary-form').hidden = true;
+  el('diary-read').hidden = true;
+  el('diary-delete-button').hidden = true;
+  ['diary-delete-message', 'diary-source-message'].forEach((m) => showMessage(el(m), ''));
+  if (mode === 'edit') showMessage(el('diary-save-message'), '');
+  // Zurück: aus dem Formular zur Leseansicht, aus der Leseansicht zur Liste
+  const back = el('diary-back');
+  back.href = mode === 'edit' ? `#tagebuch/${encodeURIComponent(id)}` : '#tagebuch';
+  back.textContent = mode === 'edit' ? '← Abbrechen' : '← Tagebuch';
   setStatus(el('diary-entry-status'), 'Wird geladen …');
 
   try {
@@ -118,13 +161,16 @@ async function showEntry(id) {
     if (token !== loadToken) return;
     if (!entry) {
       current = null;
-      el('diary-form').hidden = true;
       setStatus(el('diary-entry-status'), 'Diesen Eintrag gibt es nicht (mehr).', 'error');
       return;
     }
     current = { entry, decks, sources, copies: copiesBySource(collection) };
     setStatus(el('diary-entry-status'), '');
-    fillForm();
+    if (mode === 'edit') {
+      fillForm();
+    } else {
+      renderRead();
+    }
   } catch (error) {
     if (token !== loadToken) return;
     console.error('Eintrag konnte nicht geladen werden:', error);
@@ -132,11 +178,116 @@ async function showEntry(id) {
   }
 }
 
+// ===== Leseansicht =====
+
+function renderRead() {
+  const { entry, decks } = current;
+  const { cardsById } = cardData;
+  const read = el('diary-read');
+  read.hidden = false;
+
+  // Kopf: Typ und Datum, darunter der Titel, rechts "Bearbeiten"
+  const edit = make('a', 'button button-secondary diary-edit-button', 'Bearbeiten');
+  edit.href = `#tagebuch/${encodeURIComponent(entry.id)}/${EDIT_PART}`;
+  const metaRow = make('div', 'diary-read-meta');
+  const tag = kindTag(entry.kind);
+  if (tag) metaRow.append(tag);
+  metaRow.append(make('span', 'diary-read-date', formatLongDate(entry.entry_date)));
+  const headText = make('div', 'diary-read-head-text');
+  headText.append(metaRow, make('h2', 'diary-read-heading', entry.title));
+  const head = make('header', 'diary-read-head');
+  head.append(headText, edit);
+
+  // Deck: Vergleich mit heute und Knöpfe (nur im eigenen Tagebuch)
+  const deckExtra = [];
+  if (entry.deck_snapshot) {
+    const snapshot = entry.deck_snapshot;
+    const deckNow = decks.find((d) => d.id === entry.deck_id);
+    if (!deckNow) {
+      deckExtra.push(make('p', 'hint', 'Das Deck gibt es nicht mehr. Der Stand hier bleibt erhalten.'));
+    } else {
+      const diff = deckDiff(snapshot.cards, deckNow.cards);
+      const link = make('a', '', 'Deck öffnen');
+      link.href = `#decks/${encodeURIComponent(deckNow.id)}`;
+      const line = make('p', 'hint');
+      line.append(diff.length === 0
+        ? 'Das Deck ist seitdem unverändert. '
+        : `Seitdem im Deck geändert: ${diffText(diff, cardsById)}. `, link);
+      deckExtra.push(line);
+      if (diff.length > 0) {
+        const refresh = make('button', 'button button-secondary', 'Durch aktuellen Deck-Stand ersetzen');
+        refresh.type = 'button';
+        refresh.addEventListener('click', () => refreshSnapshot(refresh));
+        deckExtra.push(refresh);
+      }
+    }
+    // Liste von damals kopieren (z. B. um die Version von damals wieder zu spielen)
+    const copyButton = make('button', 'button button-secondary', 'Liste von damals kopieren');
+    copyButton.type = 'button';
+    const copyMessage = make('p', 'message');
+    copyMessage.setAttribute('role', 'status');
+    const fallback = make('textarea', 'copy-fallback');
+    fallback.rows = 8;
+    fallback.readOnly = true;
+    fallback.hidden = true;
+    fallback.setAttribute('aria-label', 'Deckliste zum Kopieren');
+    copyButton.addEventListener('click', () => copyDeckList(snapshot.cards, cardsById, copyMessage, fallback));
+    deckExtra.push(copyButton, copyMessage, fallback);
+  }
+
+  read.replaceChildren(head, ...renderEntrySections(entry, {
+    cardsById,
+    deckExtra,
+    source: sourceReadParts(),
+    emptyText: 'Noch keine Details. Tippe auf „Bearbeiten“, um Ort, Deck, Matches und mehr zu ergänzen.',
+  }), make('p', 'message success diary-read-message', ''));
+}
+
+// Kasten "Kauf / Herkunft" der Leseansicht, oder null ohne verknüpfte Quelle
+function sourceReadParts() {
+  const { entry, sources, copies } = current;
+  const source = sources.find((s) => s.id === entry.source_id);
+  if (!source) return null;
+  const count = copies.get(source.id) ?? 0;
+  const parts = [source.kind];
+  if (source.set_code) parts.push(cardData.setNames.get(source.set_code) ?? source.set_code);
+  if (source.acquired_on) parts.push(formatSourceDate(source.acquired_on));
+  parts.push(count === 0 ? 'noch keine Karten erfasst' : `${formatNumber(count)} ${count === 1 ? 'Karte' : 'Karten'} erfasst`);
+  const link = make('a', '', 'Quelle öffnen');
+  link.href = `#sammlung/quellen/${encodeURIComponent(source.id)}`;
+  const erfassen = make('a', '', 'Karten erfassen');
+  erfassen.href = '#suche/erfassen';
+  const links = make('p', 'hint');
+  links.append(link, ' · ', erfassen);
+  return [make('p', 'diary-read-deck-name', source.name), make('p', 'hint', parts.join(' · ')), links];
+}
+
+// Die gespeicherten Felder eines Eintrags (für Speichern ohne Formular)
+const fieldsOf = (entry) => ({ ...entry });
+
+// "Durch aktuellen Deck-Stand ersetzen" in der Leseansicht
+async function refreshSnapshot(button) {
+  const unlock = lockButton(button, 'Ersetze …');
+  try {
+    const saved = await updateDiaryEntry(current.entry.id, fieldsOf(current.entry), { refreshDeck: true });
+    current = { ...current, entry: saved, decks: await getDecks() };
+    renderRead();
+    showMessage(el('diary-read').querySelector('.diary-read-message'), 'Deck-Stand ersetzt.', 'success');
+  } catch (error) {
+    console.error('Deck-Stand konnte nicht ersetzt werden:', error);
+    unlock();
+    window.alert(`Ersetzen fehlgeschlagen: ${error.message}`);
+  }
+}
+
+// ===== Formular =====
+
 // Formular mit dem gespeicherten Stand füllen. Bausteine mit Inhalt sind aufgeklappt.
 function fillForm() {
   const { entry } = current;
   el('diary-form').hidden = false;
   el('diary-delete-button').hidden = false;
+  setPickedKind(el('diary-kind'), entry.kind);
   el('diary-date').value = entry.entry_date;
   el('diary-title').value = entry.title;
   el('diary-place').value = entry.place;
@@ -192,63 +343,18 @@ function fillDeckSelect() {
   el('diary-deck').value = entry.deck_id ?? '';
 }
 
-// Hinweis und eingefrorener Stand unter der Deck-Auswahl
+// Hinweis unter der Deck-Auswahl: Was passiert beim Speichern?
 function renderDeckBlock() {
-  const { entry, decks } = current;
+  const { entry } = current;
   const selected = el('diary-deck').value;
-  const container = el('diary-snapshot');
   const hint = el('diary-deck-hint');
-
   if (selected !== (entry.deck_id ?? '')) {
     hint.textContent = selected
       ? 'Beim Speichern wird der aktuelle Stand dieses Decks im Eintrag eingefroren.'
       : 'Beim Speichern wird das Deck aus dem Eintrag entfernt.';
-    container.replaceChildren();
-    return;
-  }
-  hint.textContent = '';
-  const snapshot = entry.deck_snapshot;
-  if (!snapshot) {
-    container.replaceChildren();
-    return;
-  }
-
-  const { cardsById } = cardData;
-  const parts = [make('p', 'diary-snapshot-info', snapshotInfoText(snapshot))];
-
-  // Vergleich mit dem Deck von heute
-  const deckNow = decks.find((d) => d.id === entry.deck_id);
-  if (!deckNow) {
-    parts.push(make('p', 'hint', 'Das Deck gibt es nicht mehr. Der Stand hier bleibt erhalten.'));
   } else {
-    const diff = deckDiff(snapshot.cards, deckNow.cards);
-    if (diff.length === 0) {
-      parts.push(make('p', 'hint', 'Das Deck ist seitdem unverändert.'));
-    } else {
-      parts.push(make('p', 'hint', `Seitdem im Deck geändert: ${diffText(diff, cardsById)}`));
-      const refresh = make('button', 'button button-secondary', 'Durch aktuellen Deck-Stand ersetzen');
-      refresh.type = 'button';
-      refresh.addEventListener('click', () => saveEntry({ refreshDeck: true }));
-      parts.push(refresh);
-    }
+    hint.textContent = entry.deck_snapshot ? `Eingefroren: ${snapshotInfoText(entry.deck_snapshot)}` : '';
   }
-
-  // Liste ansehen und kopieren (z. B. um die Version von damals wieder zu spielen)
-  const details = make('details', 'diary-snapshot-details');
-  details.append(make('summary', '', 'Liste von damals ansehen'), renderSnapshotCards(snapshot, cardsById));
-  const copyButton = make('button', 'button button-secondary', 'Liste von damals kopieren');
-  copyButton.type = 'button';
-  const copyMessage = make('p', 'message');
-  copyMessage.setAttribute('role', 'status');
-  const fallback = make('textarea', 'copy-fallback');
-  fallback.rows = 8;
-  fallback.readOnly = true;
-  fallback.hidden = true;
-  fallback.setAttribute('aria-label', 'Deckliste zum Kopieren');
-  copyButton.addEventListener('click', () => copyDeckList(snapshot.cards, cardsById, copyMessage, fallback));
-  parts.push(details, copyButton, copyMessage, fallback);
-
-  container.replaceChildren(...parts);
 }
 
 // "+2 Druid, −1 Fireball und 3 weitere"
@@ -373,7 +479,7 @@ async function handleCreateSource() {
     fillSourceSelect();
     el('diary-source').value = source.id;
     renderSourceBlock();
-    await saveEntry();
+    await saveEntry({ stay: true });
   } catch (error) {
     console.error('Quelle konnte nicht angelegt werden:', error);
     showMessage(messageEl, error.message, 'error');
@@ -388,6 +494,7 @@ function formFields() {
   return {
     entry_date: el('diary-date').value,
     title: el('diary-title').value,
+    kind: pickedKind(el('diary-kind')),
     place: el('diary-place').value,
     placement: el('diary-placement').value,
     note: el('diary-note').value,
@@ -397,20 +504,25 @@ function formFields() {
   };
 }
 
-async function saveEntry(options = {}) {
+// Speichert das Formular. stay = true: im Formular bleiben (z. B. nach "Quelle anlegen"),
+// sonst geht es zurück zur Leseansicht.
+async function saveEntry({ stay = false } = {}) {
   if (!current) return;
   const messageEl = el('diary-save-message');
   const unlock = lockButton(el('diary-save-button'), 'Speichere …');
   showMessage(messageEl, '');
   try {
-    const saved = await updateDiaryEntry(current.entry.id, formFields(), options);
-    // Decks neu laden: Für den Vergleich "seitdem geändert" zählt der Stand von jetzt
+    const saved = await updateDiaryEntry(current.entry.id, formFields());
     current = { ...current, entry: saved, decks: await getDecks() };
-    fillDeckSelect();
-    renderDeckBlock();
-    renderSourceBlock();
-    updateSummaries();
-    showMessage(messageEl, options.refreshDeck ? 'Deck-Stand ersetzt und gespeichert.' : 'Gespeichert.', 'success');
+    if (stay) {
+      fillDeckSelect();
+      renderDeckBlock();
+      renderSourceBlock();
+      updateSummaries();
+      showMessage(messageEl, 'Gespeichert.', 'success');
+    } else {
+      location.hash = `#tagebuch/${encodeURIComponent(saved.id)}`;
+    }
   } catch (error) {
     console.error('Eintrag konnte nicht gespeichert werden:', error);
     showMessage(messageEl, `Speichern fehlgeschlagen: ${error.message}`, 'error');
@@ -435,10 +547,10 @@ async function handleDelete() {
 
 // ===== Start =====
 
-// Wird von app.js aufgerufen, wenn #tagebuch bzw. #tagebuch/<id> angezeigt wird
-export function showDiaryView(id) {
+// Wird von app.js aufgerufen: #tagebuch, #tagebuch/<id> oder #tagebuch/<id>/bearbeiten
+export function showDiaryView(id, sub) {
   if (id) {
-    showEntry(id);
+    showEntry(id, sub === EDIT_PART ? 'edit' : 'read');
   } else {
     showList();
   }
@@ -448,6 +560,8 @@ const isVisible = () => !el('view-tagebuch').hidden;
 
 export function initDiaryView() {
   el('diary-quick-date').value = todayIso();
+  buildKindPicker(el('diary-quick-kind'));
+  buildKindPicker(el('diary-kind'));
   el('diary-quick-form').addEventListener('submit', handleQuickSubmit);
   el('diary-form').addEventListener('submit', (event) => {
     event.preventDefault();
@@ -472,13 +586,15 @@ export function initDiaryView() {
     });
   });
 
-  // Änderungen von außen (Abgleich, Backup, An-/Abmeldung): Liste neu zeigen.
-  // Ein offener Eintrag wird nur bei Nutzerwechsel oder Backup verlassen, damit
+  // Änderungen von außen (Abgleich, Backup, An-/Abmeldung): Liste bzw. Leseansicht neu zeigen.
+  // Ein offenes Formular wird nur bei Nutzerwechsel oder Backup verlassen, damit
   // ein Abgleich im Hintergrund keine Eingaben überschreibt.
   window.addEventListener('diary-changed', (event) => {
     if (!isVisible()) return;
     if (currentId === null) {
       showList();
+    } else if (currentMode === 'read' && event.detail?.source === 'sync') {
+      showEntry(currentId, 'read');
     } else if (event.detail?.source === 'auth' || event.detail?.source === 'backup') {
       location.hash = '#tagebuch';
     }

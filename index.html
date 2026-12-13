@@ -343,6 +343,8 @@
             <input type="text" id="diary-quick-title" maxlength="80" required
                    placeholder="z. B. Spieleabend, 3 Matches" aria-label="Titel" enterkeyhint="done">
           </div>
+          <!-- Typ (optional): Tipp-Knöpfe, baut diaryView.js -->
+          <div id="diary-quick-kind" class="diary-kind-picker" role="group" aria-label="Typ (optional)"></div>
           <button type="submit" id="diary-quick-button" class="button">Eintragen</button>
           <p id="diary-quick-message" class="message" role="status"></p>
         </form>
@@ -350,11 +352,18 @@
         <div id="diary-list"></div>
       </div>
 
-      <!-- Ein Eintrag (#tagebuch/<ID>): Datum und Titel, darunter aufklappbare Bausteine (alle optional) -->
+      <!-- Ein Eintrag: #tagebuch/<ID> = Leseansicht, #tagebuch/<ID>/bearbeiten = Formular -->
       <div id="diary-detail" hidden>
-        <a href="#tagebuch" class="back-link">← Tagebuch</a>
+        <a id="diary-back" href="#tagebuch" class="back-link">← Tagebuch</a>
         <p id="diary-entry-status" class="list-status" role="status"></p>
+
+        <!-- Leseansicht: baut diaryView.js (Kopf mit Typ, Datum, Titel; darunter die ausgefüllten Bausteine) -->
+        <article id="diary-read" class="diary-read" hidden></article>
+
         <form id="diary-form" autocomplete="off" hidden>
+          <div class="field">Typ
+            <div id="diary-kind" class="diary-kind-picker" role="group" aria-label="Typ"></div>
+          </div>
           <label class="field">Datum
             <input type="date" id="diary-date" required>
           </label>
@@ -375,8 +384,6 @@
               <select id="diary-deck"></select>
             </label>
             <p id="diary-deck-hint" class="hint"></p>
-            <!-- Eingefrorener Stand des Decks (baut diaryView.js) -->
-            <div id="diary-snapshot" class="diary-snapshot"></div>
           </details>
 
           <details id="diary-block-matches" class="diary-block">
