@@ -6,6 +6,7 @@
 
 import {
   getSources, createSource, updateSource, deleteSource, getCollection, getAllCards, getAllPrintings,
+  assignUnknownToSource,
 } from '../storage.js';
 import { buildSearchEntries, getFilterOptions } from '../logic/filter.js';
 import {
@@ -17,6 +18,7 @@ import { fillSelect, showMessage, lockButton } from './ui.js';
 const NEW_ID = 'neu';   // Adresse #sammlung/quellen/neu = neue Quelle
 
 let setNames = null;     // Map set_code → Set-Name, aus den Kartendaten (null = noch nicht geladen)
+let setOfPrinting = new Map();   // printing_id → set_code (für die Sammelzuordnung)
 let currentId = null;    // ID der Quelle, die gerade bearbeitet wird (null = neue Quelle)
 let loadToken = 0;       // verhindert, dass ein langsames altes Laden ein neueres überschreibt
 
@@ -35,6 +37,7 @@ async function loadSetNames() {
     const [cards, printings] = await Promise.all([getAllCards(), getAllPrintings()]);
     const { sets } = getFilterOptions(buildSearchEntries(cards, printings));
     setNames = new Map(sets.map((set) => [set.code, set.name]));
+    setOfPrinting = new Map(printings.map((p) => [p.id, p.set_code]));
   }
   return setNames;
 }
@@ -102,6 +105,8 @@ async function showForm(id) {
   el('source-detail').hidden = false;
   el('source-form').hidden = true;
   el('source-delete-box').hidden = true;
+  el('source-assign-box').hidden = true;
+  showMessage(el('source-assign-message'), '');
   showMessage(el('source-save-message'), '');
   showMessage(el('source-delete-message'), '');
   const status = el('source-status');
@@ -150,6 +155,7 @@ async function showForm(id) {
         ? 'Aus dieser Quelle sind keine Karten in deiner Sammlung.'
         : `Aus dieser Quelle stammen ${copiesText(copies)}. Beim Löschen bleiben sie in deiner Sammlung und bekommen „Herkunft unbekannt“.`;
       el('source-delete-box').hidden = false;
+      renderAssignBox(collection, names, source.set_code);
     } else {
       el('source-kind').focus();
     }
@@ -186,6 +192,81 @@ async function handleSave(event) {
     showMessage(messageEl, error.message, 'error');
   } finally {
     unlock();
+  }
+}
+
+// ===== Sammelzuordnung =====
+
+// Exemplare ohne Herkunft pro Set: Map set_code → Anzahl
+function unknownCopiesBySet(collection) {
+  const counts = new Map();
+  for (const entry of collection) {
+    if (entry.source_id) continue;
+    const code = setOfPrinting.get(entry.printing_id);
+    if (!code) continue;   // Druck fehlt in den Kartendaten
+    counts.set(code, (counts.get(code) ?? 0) + entry.quantity);
+  }
+  return counts;
+}
+
+let unknownCounts = new Map();   // zuletzt berechnete Anzahlen (für Button-Text und Rückfrage)
+
+// Bereich "Karten ohne Herkunft zuordnen": nur Sets, aus denen es solche Karten gibt.
+//   preferredSet = Set der Quelle (vorausgewählt, falls vorhanden)
+function renderAssignBox(collection, names, preferredSet) {
+  unknownCounts = unknownCopiesBySet(collection);
+  const select = el('source-assign-set');
+  const options = [...unknownCounts]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([code, count]) => ({ value: code, label: `${names.get(code) ?? code} (${formatNumber(count)})` }));
+  fillSelect(select, null, options);
+  if (preferredSet && unknownCounts.has(preferredSet)) select.value = preferredSet;
+
+  el('source-assign-box').hidden = false;
+  select.disabled = options.length === 0;
+  updateAssignButton();
+}
+
+function updateAssignButton() {
+  const button = el('source-assign-button');
+  const code = el('source-assign-set').value;
+  const count = unknownCounts.get(code) ?? 0;
+  button.disabled = count === 0;
+  button.textContent = count === 0
+    ? 'Keine Karten ohne Herkunft'
+    : `Alle ${copiesText(count)} ohne Herkunft aus ${setNames?.get(code) ?? code} hierher`;
+}
+
+async function handleAssign() {
+  if (!currentId) return;
+  const code = el('source-assign-set').value;
+  const count = unknownCounts.get(code) ?? 0;
+  if (count === 0) return;
+  const setName = setNames?.get(code) ?? code;
+  const name = el('source-name').value.trim();
+  if (!window.confirm(`${copiesText(count)} ohne Herkunft aus ${setName} der Quelle „${name}“ zuordnen?`)) {
+    return;
+  }
+
+  const messageEl = el('source-assign-message');
+  const unlock = lockButton(el('source-assign-button'), 'Wird zugeordnet …');
+  try {
+    const printingIds = [...setOfPrinting].filter(([, setCode]) => setCode === code).map(([id]) => id);
+    const assigned = await assignUnknownToSource(currentId, printingIds);
+    window.dispatchEvent(new CustomEvent('collection-changed', { detail: { source: 'sources' } }));
+    // Zahlen neu berechnen und Erfolg melden
+    const [collection, names] = await Promise.all([getCollection(), loadSetNames()]);
+    renderAssignBox(collection, names, code);
+    const copies = copiesBySource(collection).get(currentId) ?? 0;
+    el('source-copies').textContent = `Aus dieser Quelle stammen ${copiesText(copies)}. ` +
+      'Beim Löschen bleiben sie in deiner Sammlung und bekommen „Herkunft unbekannt“.';
+    showMessage(messageEl, `${copiesText(assigned)} zugeordnet.`, 'success');
+  } catch (error) {
+    console.error('Sammelzuordnung fehlgeschlagen:', error);
+    showMessage(messageEl, `Zuordnen fehlgeschlagen: ${error.message}`, 'error');
+  } finally {
+    unlock();
+    updateAssignButton();   // lockButton setzt den alten Text zurück
   }
 }
 
@@ -231,6 +312,8 @@ export function hideSourcesView() {
 export function initSourcesView() {
   el('source-form').addEventListener('submit', handleSave);
   el('source-delete-button').addEventListener('click', handleDelete);
+  el('source-assign-set').addEventListener('change', updateAssignButton);
+  el('source-assign-button').addEventListener('click', handleAssign);
   window.addEventListener('carddata-changed', () => {
     setNames = null;
   });

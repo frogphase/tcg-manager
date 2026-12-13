@@ -136,6 +136,15 @@
           <button type="submit" id="source-save-button" class="button">Speichern</button>
           <p id="source-save-message" class="message" role="status"></p>
         </form>
+        <!-- Sammelzuordnung: Karten ohne Herkunft aus einem Set dieser Quelle zuordnen -->
+        <div id="source-assign-box" class="panel" hidden>
+          <h3 class="source-box-title">Karten ohne Herkunft zuordnen</h3>
+          <label class="field">Aus Set
+            <select id="source-assign-set"></select>
+          </label>
+          <button type="button" id="source-assign-button" class="button button-secondary"></button>
+          <p id="source-assign-message" class="message" role="status"></p>
+        </div>
         <div id="source-delete-box" hidden>
           <p id="source-copies" class="hint"></p>
           <button type="button" id="source-delete-button" class="button button-danger">Quelle löschen</button>

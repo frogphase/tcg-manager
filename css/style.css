@@ -1369,3 +1369,13 @@ a.button {
 .source-breakdown > .source-move {
   margin-top: 4px;
 }
+
+/* Sammelzuordnung beim Bearbeiten einer Quelle */
+#source-assign-box {
+  margin-top: 24px;
+}
+
+.source-box-title {
+  margin: 0;
+  font-size: 1rem;
+}

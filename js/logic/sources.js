@@ -186,3 +186,34 @@ export function filterSourceId(filter) {
   if (filter?.startsWith('source:')) return filter.slice('source:'.length);
   return undefined;
 }
+
+// ===== Sammelzuordnung =====
+
+// Plan: alle Karten ohne Herkunft, deren Druck in printingIds liegt, der Quelle sourceId zuordnen.
+//   entries     = nicht gelöschte Sammlungseinträge EINES Nutzers
+//   printingIds = Set der Druck-IDs (z. B. alle Drucke eines Sets)
+// Gibt es für einen Druck schon einen Eintrag mit dieser Quelle, werden die Anzahlen
+// zusammengelegt (ein Eintrag pro Druck und Quelle).
+// Liefert { put: [geänderte Einträge], remove: [Einträge, die wegfallen], copies: Anzahl Exemplare }.
+// Die Einträge in put/remove sind Kopien; markChanged usw. erledigt storage.js.
+export function planAssignUnknown(entries, printingIds, sourceId) {
+  const targets = new Map(entries
+    .filter((e) => e.source_id === sourceId)
+    .map((e) => [e.printing_id, e]));
+  const put = [];
+  const remove = [];
+  let copies = 0;
+
+  for (const entry of entries) {
+    if (entry.source_id || !printingIds.has(entry.printing_id)) continue;
+    copies += entry.quantity;
+    const target = targets.get(entry.printing_id);
+    if (target) {
+      put.push({ ...target, quantity: Math.min(MAX_QUANTITY, target.quantity + entry.quantity) });
+      remove.push(entry);
+    } else {
+      put.push({ ...entry, source_id: sourceId });
+    }
+  }
+  return { put, remove, copies };
+}

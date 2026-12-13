@@ -18,7 +18,7 @@ import {
   COLLECTION_TABLE, DECKS_TABLE, SOURCES_TABLE,
 } from './logic/sync.js';
 import { normalizeDeckCards, MAX_DECK_NAME_LENGTH, MAX_DECK_NOTE_LENGTH } from './logic/decks.js';
-import { cleanSourceFields, planQuantityChange } from './logic/sources.js';
+import { cleanSourceFields, planQuantityChange, planAssignUnknown } from './logic/sources.js';
 
 const DB_NAME = 'sorcery-manager';
 // Bei jeder Änderung am Aufbau der Datenbank (neuer Store, neuer Index) wird die Version erhöht
@@ -513,6 +513,45 @@ export async function deleteSource(sourceId) {
     }
     await tx.done;
     if (synced) requestSync();
+  } catch (error) {
+    tx.done.catch(() => {});
+    throw error;
+  }
+}
+
+// Sammelzuordnung: Alle Karten ohne Herkunft, deren Druck in printingIds liegt
+// (z. B. alle Drucke eines Sets), bekommen die Quelle sourceId. In EINER Transaktion.
+// Liefert die Zahl der zugeordneten Exemplare.
+export async function assignUnknownToSource(sourceId, printingIds) {
+  const userId = currentUserId();
+  const synced = isSynced(userId);
+  const now = new Date().toISOString();
+  const db = await getDB();
+  const tx = db.transaction(['sources', 'collection'], 'readwrite');
+  const store = tx.objectStore('collection');
+
+  try {
+    const source = await tx.objectStore('sources').get(sourceId);
+    if (!source || source.deleted || source.user_id !== userId) {
+      throw new Error('Die Quelle wurde nicht gefunden.');
+    }
+    const entries = (await store.index('user_id').getAll(userId)).filter((e) => !e.deleted);
+    const plan = planAssignUnknown(entries, new Set(printingIds), sourceId);
+
+    for (const entry of plan.put) {
+      const changed = { ...entry, updated_at: now };
+      await store.put(synced ? markChanged(changed, now) : changed);
+    }
+    for (const entry of plan.remove) {
+      if (synced) {
+        await store.put(markChanged({ ...entry, deleted: true }, now));
+      } else {
+        await store.delete(entry.id);
+      }
+    }
+    await tx.done;
+    if (synced && plan.copies > 0) requestSync();
+    return plan.copies;
   } catch (error) {
     tx.done.catch(() => {});
     throw error;
