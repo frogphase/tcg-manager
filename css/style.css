@@ -405,6 +405,23 @@ main {
   border-bottom: 1px solid var(--border);
 }
 
+/* Zugeklappte Karte: Vorschaubild links, Kartenkopf füllt den Rest */
+.card-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.card-row .card-header {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Schalter "Vorschaubilder in Listen" aus (Optionen): Bild ausblenden */
+.no-list-thumbs .list-thumb {
+  display: none;
+}
+
 /* Kartenkopf als Button: Button-Standardaussehen zurücksetzen, ganze Breite antippbar */
 .card-header {
   display: block;

@@ -149,7 +149,20 @@ export function renderCardItem(entry, options) {
   header.append(nameRow, details, setLine, tagLine);
   header.addEventListener('click', options.onToggle);
 
-  item.append(header);
+  // Zeile: Vorschaubild links (eigener Button → Großansicht), daneben der Kartenkopf.
+  // Das Bild ist ein eigener Button, weil Buttons nicht ineinander stecken dürfen.
+  // Ist "Vorschaubilder in Listen" in den Optionen aus, blendet CSS es aus; mit
+  // loading="lazy" lädt der Browser ausgeblendete Bilder dann gar nicht erst.
+  const preview = listPreviewPrinting(printings, options.quantities);
+  const row = make('div', 'card-row');
+  if (preview) {
+    const thumb = renderPrintingThumb(preview, printingLabel(preview), card.name);
+    thumb.classList.add('list-thumb');
+    row.append(thumb);
+  }
+  row.append(header);
+
+  item.append(row);
   if (options.isExpanded) {
     item.append(renderTagEditor(card.id, showTagLine), renderPrintings(entry, badge, options));
   }
@@ -159,6 +172,12 @@ export function renderCardItem(entry, options) {
 // Nur die Drucke mit −/+, ohne Kartenkopf und ohne Vorschaubilder.
 // Für die Großansicht im Sammelordner (dort ist das Bild ja schon groß zu sehen).
 //   options = { quantities, source, onChange } wie bei renderCardItem
+// Welcher Druck liefert das Vorschaubild in der Liste? Ein Druck, den ich besitze (in der
+// Sammlung also immer ein eigener), sonst der erste (Drucke sind schon sortiert).
+function listPreviewPrinting(printings, quantities) {
+  return printings.find((printing) => (quantities?.get(printing.id) ?? 0) > 0) ?? printings[0] ?? null;
+}
+
 export function renderPrintingPanel(entry, options) {
   return renderPrintings(entry, null, { ...options, thumbs: false });
 }
