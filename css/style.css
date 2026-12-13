@@ -1659,3 +1659,12 @@ a.button {
   height: 24px;
   accent-color: var(--accent);
 }
+
+/* Link zur offiziellen Kartenseite in der aufgeklappten Karte; Zeile groß genug zum Antippen */
+.official-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  margin: 0 0 4px;
+  font-size: 0.95rem;
+}

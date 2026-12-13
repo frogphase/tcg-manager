@@ -83,6 +83,7 @@ Die App muss weiterhin ohne Anmeldung und ohne Internet voll nutzbar bleiben.
 - [x] Volltextsuche: Ein Suchfeld für Name, Kartentext (Regeltext, Keywords, Untertypen) und Schlagworte; mehrere Wörter (Leerzeichen oder Komma) müssen alle vorkommen. Namenstreffer stehen oben, darunter nach einer Trennzeile die Treffer aus Text und Schlagworten (`searchEntries` in `logic/filter.js`). „Erfassen“ sucht nur im Namen
 - [x] Einklappbare Filter: Knopf „Filter (n)“ neben dem Suchfeld; Suche, Sammlung und Deck → Hinzufügen benutzen alle denselben Filter-Baustein (`cardFilters.js`). Element, Typ, Seltenheit und Set sind Tipp-Knöpfe mit Mehrfachauswahl („eins davon reicht“); die Herkunft in der Sammlung bleibt Einfachauswahl
 - [x] Eigene Schlagworte (Tags) pro Karte, z. B. „removal“: Tabelle `card_tags` (ein Datensatz pro Nutzer und Karte mit Liste), Bearbeiten in der aufgeklappten Karte, Suche über das gemeinsame Suchfeld
+- [x] Link „Auf Curiosa ansehen (FAQ)“ in der aufgeklappten Karte (offizielle Kartenseite, nur verlinkt, keine Texte übernommen)
 - [ ] Wunschliste
 - [ ] Tauschliste (Vorbereitung für Phase 2)
 - [ ] Zustand und Notiz eines Sammlungseintrags bearbeiten
@@ -129,6 +130,7 @@ js/supabaseClient.js Verbindung zu Supabase
 js/config.js         Supabase-URL und öffentlicher Publishable key
 js/cardImport.js     API abrufen und ins eigene Format umwandeln (inkl. Bild-Zuordnung von Kairos Archive)
 js/cardImages.js     einzige Stelle, die Bildadressen baut, und Bildnachweis
+js/cardLinks.js      einzige Stelle, die Links zur offiziellen Kartenseite (curiosa.io, mit FAQ) baut
 js/backup.js         Export/Import von Sammlung und Decks als JSON
 js/logic/            reine Hilfsfunktionen (filter.js, sort.js, stats.js, sync.js, decks.js, compare.js,
                      sets.js, quickAdd.js, sources.js, tags.js)

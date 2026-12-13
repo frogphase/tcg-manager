@@ -4,6 +4,7 @@
 import { changeQuantity } from '../storage.js';
 import { countOwned } from '../logic/stats.js';
 import { imageUrl } from '../cardImages.js';
+import { officialCardUrl } from '../cardLinks.js';
 import { openImageViewer } from './imageViewer.js';
 import { getTagsOf, tagLineText, renderTagEditor } from './cardTags.js';
 
@@ -164,7 +165,10 @@ export function renderCardItem(entry, options) {
 
   item.append(row);
   if (options.isExpanded) {
-    item.append(renderTagEditor(card.id, showTagLine), renderPrintings(entry, badge, options));
+    item.append(renderTagEditor(card.id, showTagLine));
+    const link = renderOfficialLink(card);
+    if (link) item.append(link);
+    item.append(renderPrintings(entry, badge, options));
   }
   return item;
 }
@@ -172,6 +176,18 @@ export function renderCardItem(entry, options) {
 // Nur die Drucke mit −/+, ohne Kartenkopf und ohne Vorschaubilder.
 // Für die Großansicht im Sammelordner (dort ist das Bild ja schon groß zu sehen).
 //   options = { quantities, source, onChange } wie bei renderCardItem
+// Link "Auf Curiosa ansehen (FAQ)": öffnet die offizielle Kartenseite in einem neuen Tab.
+// rel="noopener": Die fremde Seite bekommt keinen Zugriff auf unsere App-Seite.
+function renderOfficialLink(card) {
+  const url = officialCardUrl(card);
+  if (!url) return null;
+  const link = make('a', 'official-link', 'Auf Curiosa ansehen (FAQ) ↗');
+  link.href = url;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  return link;
+}
+
 // Welcher Druck liefert das Vorschaubild in der Liste? Ein Druck, den ich besitze (in der
 // Sammlung also immer ein eigener), sonst der erste (Drucke sind schon sortiert).
 function listPreviewPrinting(printings, quantities) {
