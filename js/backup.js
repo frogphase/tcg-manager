@@ -8,15 +8,18 @@
 //   1 = nur Sammlung
 //   2 = Sammlung und Decks (seit den Decks). Version-1-Dateien lassen sich weiter laden,
 //       sie ändern dann nur die Sammlung.
+//   3 = zusätzlich Quellen (Herkunft der Karten); Sammlungseinträge haben source_id.
+//       Version-2-Dateien ändern die Quellen nicht, ihre Karten haben "Herkunft unbekannt".
 
 import {
-  getAllCards, getAllPrintings, getCollection, getDecks, replaceCollection, setMeta,
+  getAllCards, getAllPrintings, getCollection, getDecks, getSources, replaceCollection, setMeta,
 } from './storage.js';
+import { cleanSourceFields } from './logic/sources.js';
 import { MAX_QUANTITY } from './logic/sync.js';
 import { normalizeDeckCards, MAX_DECK_NAME_LENGTH, MAX_DECK_NOTE_LENGTH } from './logic/decks.js';
 
 const APP_ID = 'sorcery-collection-manager';
-const FORMAT_VERSION = 2;
+const FORMAT_VERSION = 3;
 
 // Dieselben Grenzen wie in der Online-Datenbank (supabase/schema.sql). Ein Eintrag darüber
 // würde beim Hochladen abgelehnt und den Abgleich blockieren.
@@ -29,9 +32,10 @@ const MAX_PRINTING_ID_LENGTH = 100;
 // Baut das Backup-Objekt (reine Funktion).
 // printing_slug und card_name sind Zusatzinfos: lesbar für Menschen und Reserveschlüssel,
 // falls die API einmal neue IDs vergibt.
-export function buildBackup({ collection, decks, printings, cards }, now = new Date()) {
+export function buildBackup({ collection, decks, sources = [], printings, cards }, now = new Date()) {
   const printingById = new Map(printings.map((p) => [p.id, p]));
   const cardById = new Map(cards.map((c) => [c.id, c]));
+  const sourceById = new Map(sources.map((s) => [s.id, s]));
 
   return {
     app: APP_ID,
@@ -44,10 +48,23 @@ export function buildBackup({ collection, decks, printings, cards }, now = new D
       const { sync_pending, deleted, local_rev, ...data } = entry;
       return {
         ...data,
+        source_id: data.source_id ?? null,
+        source_name: sourceById.get(data.source_id)?.name ?? null,   // nur zum Lesen
         printing_slug: printing?.slug ?? null,
         card_name: card?.name ?? null,
       };
     }),
+    // Quellen: nur die eigenen Felder, ohne user_id und Abgleich-Felder
+    sources: sources.map((source) => ({
+      id: source.id,
+      kind: source.kind,
+      set_code: source.set_code,
+      name: source.name,
+      acquired_on: source.acquired_on,
+      note: source.note,
+      created_at: source.created_at,
+      updated_at: source.updated_at,
+    })),
     // Nur die eigenen Felder, ohne user_id und Abgleich-Felder
     decks: decks.map((deck) => ({
       id: deck.id,
@@ -67,11 +84,11 @@ export function buildBackup({ collection, decks, printings, cards }, now = new D
 
 // Erzeugt den Inhalt der Backup-Datei. Liefert { text, filename, copies, deckCount }.
 export async function exportBackup() {
-  const [collection, decks, printings, cards] =
-    await Promise.all([getCollection(), getDecks(), getAllPrintings(), getAllCards()]);
+  const [collection, decks, sources, printings, cards] =
+    await Promise.all([getCollection(), getDecks(), getSources(), getAllPrintings(), getAllCards()]);
 
   const now = new Date();
-  const backup = buildBackup({ collection, decks, printings, cards }, now);
+  const backup = buildBackup({ collection, decks, sources, printings, cards }, now);
   const date = now.toISOString().slice(0, 10); // "2026-12-05"
 
   await setMeta('lastExportAt', now.toISOString());
@@ -82,6 +99,7 @@ export async function exportBackup() {
     filename: `sorcery-backup-${date}.json`,
     copies: collection.reduce((sum, e) => sum + e.quantity, 0),
     deckCount: decks.length,
+    sourceCount: sources.length,
   };
 }
 
@@ -95,7 +113,8 @@ const isNonEmptyString = (value) => typeof value === 'string' && value.trim() !=
 //   cards      = bekannte Karten (für die Zuordnung der Deck-Karten)
 // Wirft einen Fehler, wenn die Datei als Ganzes unbrauchbar ist.
 // Sonst: { entries, invalidCount, unknownCount, remappedCount, copies, exportedAt,
-//          decks (null bei Version 1 = Decks nicht ändern), invalidDeckCount }
+//          decks (null bei Version 1 = Decks nicht ändern), invalidDeckCount,
+//          sources (null bis Version 2 = Quellen nicht ändern), invalidSourceCount }
 export function parseBackup(text, printings, cards = []) {
   let data;
   try {
@@ -120,6 +139,14 @@ export function parseBackup(text, printings, cards = []) {
   if (data.format_version >= 2 && !Array.isArray(data.decks)) {
     throw new Error('Die Backup-Datei enthält keine Decks.');
   }
+  // Ab Version 3 gehören die Quellen dazu
+  if (data.format_version >= 3 && !Array.isArray(data.sources)) {
+    throw new Error('Die Backup-Datei enthält keine Quellen.');
+  }
+  const sourceResult = data.format_version >= 3
+    ? parseSources(data.sources)
+    : { sources: null, invalidSourceCount: 0 };
+  const validSourceIds = new Set((sourceResult.sources ?? []).map((s) => s.id));
 
   const printingIds = new Set(printings.map((p) => p.id));
   const printingIdBySlug = new Map(printings.filter((p) => p.slug).map((p) => [p.slug, p.id]));
@@ -176,6 +203,8 @@ export function parseBackup(text, printings, cards = []) {
       id,
       printing_id: printingId,
       quantity: raw.quantity,
+      // Verweis nur auf Quellen aus derselben Datei; sonst "Herkunft unbekannt"
+      source_id: validSourceIds.has(raw.source_id) ? raw.source_id : null,
       condition: isNonEmptyString(raw.condition) ? raw.condition : null,
       note: typeof raw.note === 'string' ? raw.note : '',
       created_at: isNonEmptyString(raw.created_at) ? raw.created_at : now,
@@ -195,7 +224,40 @@ export function parseBackup(text, printings, cards = []) {
     copies: entries.reduce((sum, e) => sum + e.quantity, 0),
     exportedAt: isNonEmptyString(data.exported_at) ? data.exported_at : null,
     ...deckResult,
+    ...sourceResult,
   };
+}
+
+// Prüft die Quellen einer Backup-Datei (reine Funktion), mit denselben Regeln wie beim
+// Anlegen in der App (logic/sources.js). Liefert { sources, invalidSourceCount }.
+export function parseSources(rawSources) {
+  const now = new Date().toISOString();
+  const seenIds = new Set();
+  const sources = [];
+  let invalidSourceCount = 0;
+
+  for (const raw of rawSources) {
+    let fields;
+    try {
+      fields = cleanSourceFields(raw ?? {});
+    } catch {
+      invalidSourceCount++;
+      continue;
+    }
+    // Ohne gültige, eindeutige ID könnten die Karten nicht auf die Quelle zeigen
+    if (!isNonEmptyString(raw.id) || seenIds.has(raw.id)) {
+      invalidSourceCount++;
+      continue;
+    }
+    seenIds.add(raw.id);
+    sources.push({
+      id: raw.id,
+      ...fields,
+      created_at: isNonEmptyString(raw.created_at) ? raw.created_at : now,
+      updated_at: isNonEmptyString(raw.updated_at) ? raw.updated_at : now,
+    });
+  }
+  return { sources, invalidSourceCount };
 }
 
 // Prüft die Decks einer Backup-Datei (reine Funktion).
@@ -255,17 +317,19 @@ export function parseDecks(rawDecks, cards) {
 // (currentCopies, currentDeckCount).
 export async function prepareImport(file) {
   const text = await file.text();
-  const [printings, cards, collection, decks] =
-    await Promise.all([getAllPrintings(), getAllCards(), getCollection(), getDecks()]);
+  const [printings, cards, collection, decks, sources] =
+    await Promise.all([getAllPrintings(), getAllCards(), getCollection(), getDecks(), getSources()]);
   const preview = parseBackup(text, printings, cards);
   return {
     ...preview,
     currentCopies: collection.reduce((sum, e) => sum + e.quantity, 0),
     currentDeckCount: decks.length,
+    currentSourceCount: sources.length,
   };
 }
 
-// Ersetzt die Sammlung und (bei Version 2) die Decks durch die geprüften Daten.
+// Ersetzt die Sammlung, (ab Version 2) die Decks und (ab Version 3) die Quellen
+// durch die geprüften Daten.
 export async function applyImport(preview) {
-  await replaceCollection(preview.entries, preview.decks);
+  await replaceCollection(preview.entries, preview.decks, preview.sources);
 }

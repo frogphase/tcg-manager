@@ -280,23 +280,29 @@ async function applyQuantityChanges(tx, printingId, plan) {
 }
 
 // Ersetzt die komplette Sammlung des aktuellen Nutzers (beim Backup-Import),
-// und wenn decks nicht null ist, auch alle seine Decks.
-// Die Einträge und Decks müssen fertig geprüft sein; user_id wird hier gesetzt.
-// Angemeldet: Alte Einträge/Decks werden als gelöscht markiert, neue bekommen neue IDs
+// wenn decks nicht null ist, auch alle seine Decks, und wenn sources nicht null ist,
+// auch alle seine Quellen (Herkunft der Karten).
+// Die Einträge, Decks und Quellen müssen fertig geprüft sein; user_id wird hier gesetzt.
+// Angemeldet: Alte Einträge/Decks/Quellen werden als gelöscht markiert, neue bekommen neue IDs
 // (eine ID aus einem fremden Backup könnte schon einem anderen Nutzer gehören),
-// und alles wird beim nächsten Abgleich hochgeladen.
-// Läuft in EINER Transaktion: Entweder klappt alles, oder Sammlung und Decks bleiben, wie sie waren.
-export async function replaceCollection(entries, decks = null) {
+// und alles wird beim nächsten Abgleich hochgeladen. Die Karten zeigen danach auf die
+// neuen IDs ihrer Quellen. Ein Verweis auf eine Quelle, die nicht dabei ist, wird zu
+// "Herkunft unbekannt".
+// Läuft in EINER Transaktion: Entweder klappt alles, oder alles bleibt, wie es war.
+export async function replaceCollection(entries, decks = null, sources = null) {
   const userId = currentUserId();
   const synced = isSynced(userId);
   const now = new Date().toISOString();
   const db = await getDB();
-  const storeNames = decks === null ? ['collection'] : ['collection', 'decks'];
+  // "sources" immer: Auch ohne neue Quellen müssen die Verweise geprüft werden
+  const storeNames = ['collection', 'sources'];
+  if (decks !== null) storeNames.push('decks');
   const tx = db.transaction(storeNames, 'readwrite');
 
   const operations = [];
-  // Alles von userId in store ersetzen durch items
+  // Alles von userId in store ersetzen durch items. Liefert Map alte ID → neue ID.
   const replaceIn = async (store, items) => {
+    const idMap = new Map();
     const old = await store.index('user_id').getAll(userId);
     for (const item of old) {
       if (!synced) {
@@ -307,15 +313,31 @@ export async function replaceCollection(entries, decks = null) {
     }
     for (const item of items) {
       const prepared = { ...item, user_id: userId };
+      if (synced) prepared.id = crypto.randomUUID();
+      idMap.set(item.id, prepared.id);
       // add() statt put(): Eine doppelte ID wäre ein Fehler und bricht alles ab
       operations.push(store.add(synced
-        ? markChanged({ ...prepared, id: crypto.randomUUID(), deleted: false }, item.updated_at ?? now)
+        ? markChanged({ ...prepared, deleted: false }, item.updated_at ?? now)
         : prepared));
     }
+    return idMap;
   };
 
   try {
-    await replaceIn(tx.objectStore('collection'), entries);
+    // Quellen zuerst, damit die Karten auf die (neuen) Quellen-IDs zeigen können.
+    // Ohne Quellen im Backup (alte Version): vorhandene Quellen bleiben, wie sie sind.
+    let sourceIds;
+    if (sources !== null) {
+      sourceIds = await replaceIn(tx.objectStore('sources'), sources);
+    } else {
+      const existing = await tx.objectStore('sources').index('user_id').getAll(userId);
+      sourceIds = new Map(existing.filter((s) => !s.deleted).map((s) => [s.id, s.id]));
+    }
+    const withSources = entries.map((entry) => ({
+      ...entry,
+      source_id: sourceIds.get(entry.source_id) ?? null,
+    }));
+    await replaceIn(tx.objectStore('collection'), withSources);
     if (decks !== null) await replaceIn(tx.objectStore('decks'), decks);
   } catch (error) {
     // Sofort geworfene Fehler brechen die Transaktion nicht von selbst ab (siehe saveCardData)
