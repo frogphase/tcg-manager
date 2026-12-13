@@ -1644,3 +1644,18 @@ a.button {
   font-size: 0.9rem;
   font-weight: 600;
 }
+
+/* Schalter in den Optionen: Kästchen und Text als eine große Touch-Fläche */
+.switch-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--touch);
+  cursor: pointer;
+}
+
+.switch-row input {
+  width: 24px;
+  height: 24px;
+  accent-color: var(--accent);
+}

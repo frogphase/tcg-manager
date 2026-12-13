@@ -76,7 +76,7 @@ Die App muss weiterhin ohne Anmeldung und ohne Internet voll nutzbar bleiben.
 
 **Danach:**
 - [x] Decks (Regelprüfung, Editor mit Reiter „Fehlt mir“, Deckliste kopieren für Sorcery Online)
-- [x] Kartenbilder (über Kairos Archive, siehe „Kartendaten“): Vorschaubilder, Großansicht, Bild-Cache im Service Worker
+- [x] Kartenbilder (über Kairos Archive, siehe „Kartendaten“): Vorschaubilder, Großansicht, Bild-Cache im Service Worker; Vorschaubild auch in der zugeklappten Liste (Suche, Sammlung), abschaltbar in Optionen → Anzeige (pro Gerät, `meta`-Eintrag `listThumbs`)
 - [x] Set-Fortschritt („Was fehlt mir noch?“): Reiter „Sets“ in der Sammlung, Sammelordner und Liste
 - [x] Schnellerfassung: Reiter „Erfassen“ in der Suche, um einen Kartenstapel schnell einzutragen
 - [x] Herkunft der Karten: Reiter „Quellen“ in der Sammlung, Filter „Herkunft“, Aufschlüsselung pro Druck, Sammelzuordnung, aktive Herkunft beim Erfassen

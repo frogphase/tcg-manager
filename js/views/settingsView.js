@@ -1,7 +1,7 @@
 // settingsView.js – Darstellung der Ansicht "Einstellungen".
 // Holt Daten nur über storage.js, weiß also nicht, wo sie liegen.
 
-import { countCardData, getMeta, requestPersistentStorage } from '../storage.js';
+import { countCardData, getMeta, setMeta, requestPersistentStorage } from '../storage.js';
 import { importCardData } from '../cardImport.js';
 import { exportBackup, prepareImport, applyImport } from '../backup.js';
 import { showMessage, lockButton } from './ui.js';
@@ -267,6 +267,35 @@ async function showOfflineStatus(serviceWorkerReady) {
 
 // Wird einmal beim Start der App aufgerufen.
 // serviceWorkerReady = Promise aus registerServiceWorker() (pwa.js)
+// ===== Anzeige =====
+
+// Schalter "Vorschaubilder in Kartenlisten": Die Klasse no-list-thumbs am <html>-Element
+// blendet die Bilder per CSS aus (siehe .no-list-thumbs in style.css). Gespeichert wird
+// die Wahl pro Gerät unter "listThumbs" (fehlt = an).
+async function initListThumbsToggle() {
+  const toggle = el('list-thumbs-toggle');
+  const apply = (on) => {
+    toggle.checked = on;
+    document.documentElement.classList.toggle('no-list-thumbs', !on);
+  };
+  try {
+    apply((await getMeta('listThumbs')) !== false);
+  } catch (error) {
+    console.error('Einstellung „Vorschaubilder“ konnte nicht gelesen werden:', error);
+    apply(true);
+  }
+  toggle.addEventListener('change', async () => {
+    apply(toggle.checked);
+    showMessage(el('display-message'), '');
+    try {
+      await setMeta('listThumbs', toggle.checked);
+    } catch (error) {
+      console.error('Einstellung „Vorschaubilder“ konnte nicht gespeichert werden:', error);
+      showMessage(el('display-message'), `Nicht gespeichert, gilt nur bis zum Neustart: ${error.message}`, 'error');
+    }
+  });
+}
+
 export function initSettingsView(serviceWorkerReady) {
   el('image-credit').textContent = IMAGE_CREDIT;
   el('import-button').addEventListener('click', handleCardImportClick);
@@ -275,6 +304,7 @@ export function initSettingsView(serviceWorkerReady) {
   el('import-backup-button').addEventListener('click', () => el('import-file').click());
   el('import-file').addEventListener('change', handleFileSelected);
 
+  initListThumbsToggle();
   refreshCardDataStatus();
   showLastExport();
   showStorageStatus();

@@ -382,6 +382,17 @@
       </div>
 
       <div class="panel">
+        <h2>Anzeige</h2>
+        <!-- Gilt nur für dieses Gerät (gespeichert in IndexedDB, nicht online) -->
+        <label class="switch-row">
+          <input type="checkbox" id="list-thumbs-toggle">
+          Vorschaubilder in Kartenlisten
+        </label>
+        <p class="hint">Aus spart mobile Daten. Bilder in aufgeklappten Karten bleiben.</p>
+        <p id="display-message" class="message" role="status"></p>
+      </div>
+
+      <div class="panel">
         <h2>Online</h2>
         <p id="server-status" role="status">Server wird geprüft …</p>
         <p id="auth-status" class="hint">Anmeldung wird geprüft …</p>
