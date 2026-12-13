@@ -80,9 +80,9 @@ Die App muss weiterhin ohne Anmeldung und ohne Internet voll nutzbar bleiben.
 - [x] Set-Fortschritt („Was fehlt mir noch?“): Reiter „Sets“ in der Sammlung, Sammelordner und Liste
 - [x] Schnellerfassung: Reiter „Erfassen“ in der Suche, um einen Kartenstapel schnell einzutragen
 - [x] Herkunft der Karten: Reiter „Quellen“ in der Sammlung, Filter „Herkunft“, Aufschlüsselung pro Druck, Sammelzuordnung, aktive Herkunft beim Erfassen
-- [x] Volltextsuche im Kartentext: Feld „Kartentext“ im gemeinsamen Filter-Baustein (`cardFilters.js`), sucht in Regeltext, Keywords und Untertypen; mehrere Wörter (Leerzeichen oder Komma) müssen alle vorkommen. Dazu Filter „Typ“ (Minion, Magic …)
-- [x] Einklappbare Filter: Knopf „Filter (n)“ neben dem Namensfeld; Suche, Sammlung und Deck → Hinzufügen benutzen alle denselben Filter-Baustein (`cardFilters.js`)
-- [x] Eigene Schlagworte (Tags) pro Karte, z. B. „removal“: Tabelle `card_tags` (ein Datensatz pro Nutzer und Karte mit Liste), Bearbeiten in der aufgeklappten Karte, Suche über das Feld „Kartentext“
+- [x] Volltextsuche: Ein Suchfeld für Name, Kartentext (Regeltext, Keywords, Untertypen) und Schlagworte; mehrere Wörter (Leerzeichen oder Komma) müssen alle vorkommen. Namenstreffer stehen oben, darunter nach einer Trennzeile die Treffer aus Text und Schlagworten (`searchEntries` in `logic/filter.js`). „Erfassen“ sucht nur im Namen
+- [x] Einklappbare Filter: Knopf „Filter (n)“ neben dem Suchfeld; Suche, Sammlung und Deck → Hinzufügen benutzen alle denselben Filter-Baustein (`cardFilters.js`). Element, Typ, Seltenheit und Set sind Tipp-Knöpfe mit Mehrfachauswahl („eins davon reicht“); die Herkunft in der Sammlung bleibt Einfachauswahl
+- [x] Eigene Schlagworte (Tags) pro Karte, z. B. „removal“: Tabelle `card_tags` (ein Datensatz pro Nutzer und Karte mit Liste), Bearbeiten in der aufgeklappten Karte, Suche über das gemeinsame Suchfeld
 - [ ] Wunschliste
 - [ ] Tauschliste (Vorbereitung für Phase 2)
 - [ ] Zustand und Notiz eines Sammlungseintrags bearbeiten

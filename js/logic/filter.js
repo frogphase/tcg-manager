@@ -93,6 +93,8 @@ export function getFilterOptions(entries) {
 
 // Filtert die Einträge. Leere Kriterien ('' oder undefined) bedeuten "alle".
 //   criteria = { query, search, text, setCode, rarity, element, category, type, tagsByCard }
+//   setCode, rarity, element, category, type: ein Wert oder eine Liste von Werten.
+//            Bei einer Liste reicht es, wenn einer davon passt (z. B. Fire oder Water).
 //   query  = Teil des Kartennamens
 //   search = gemeinsames Suchfeld: Wörter, die alle im Namen, im Kartentext oder in den
 //            Schlagworten vorkommen müssen (Reihenfolge der Treffer: siehe searchEntries)
@@ -104,7 +106,12 @@ export function filterEntries(entries, criteria) {
   const query = normalizeText(criteria.query ?? '');
   const words = splitSearchWords(criteria.text);
   const searchWords = splitSearchWords(criteria.search);
-  const { setCode, rarity, element, category, type, tagsByCard } = criteria;
+  const { tagsByCard } = criteria;
+  const setCodes = toList(criteria.setCode);
+  const rarities = toList(criteria.rarity);
+  const elements = toList(criteria.element);
+  const categories = toList(criteria.category);
+  const types = toList(criteria.type);
   // Kartentext plus eigene Schlagworte, in die bei der Suche geschaut wird
   const textOf = (entry) => {
     const tags = tagsByCard?.get(entry.card.id);
@@ -116,12 +123,18 @@ export function filterEntries(entries, criteria) {
     (words.length === 0 || words.every((word) => textOf(entry).includes(word))) &&
     (searchWords.length === 0 ||
       searchWords.every((word) => entry.searchName.includes(word) || textOf(entry).includes(word))) &&
-    (!setCode || entry.setCodes.has(setCode)) &&
-    (!rarity || entry.card.rarity === rarity) &&
-    (!element || entry.card.elements.includes(element)) &&
-    (!category || entry.card.category === category) &&
-    (!type || entry.card.type === type)
+    (setCodes.length === 0 || setCodes.some((code) => entry.setCodes.has(code))) &&
+    (rarities.length === 0 || rarities.includes(entry.card.rarity)) &&
+    (elements.length === 0 || elements.some((element) => entry.card.elements.includes(element))) &&
+    (categories.length === 0 || categories.includes(entry.card.category)) &&
+    (types.length === 0 || types.includes(entry.card.type))
   );
+}
+
+// Ein Kriterium als Liste: '' / undefined → [], 'Fire' → ['Fire'], ['Fire','Water'] bleibt
+function toList(value) {
+  if (Array.isArray(value)) return value.filter((v) => v !== '' && v != null);
+  return value ? [value] : [];
 }
 
 // Suchtext in einzelne Wörter zerlegen (getrennt durch Leerzeichen oder Komma)

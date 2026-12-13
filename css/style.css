@@ -329,6 +329,39 @@ main {
   grid-template-columns: repeat(2, 1fr);
 }
 
+/* Ein Filter (z. B. "Element"): kleine Überschrift, darunter die Tipp-Knöpfe */
+.chip-group-title {
+  margin-bottom: 4px;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Tipp-Knopf: aus = Rahmen, an = Akzentfarbe gefüllt */
+.chip {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+}
+
 /* Drei Filter nebeneinander, jeder gleich breit */
 .filter-row {
   display: grid;

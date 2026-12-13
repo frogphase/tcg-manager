@@ -1,4 +1,6 @@
-// cardFilters.js – gemeinsame Filter für Kartenlisten: Auswahllisten (Set, Typ, Seltenheit, Element).
+// cardFilters.js – gemeinsame Filter für Kartenlisten: Set, Typ, Seltenheit, Element.
+// Jeder Filter ist eine Reihe Tipp-Knöpfe (antippen = an, nochmal = aus). Mehrere Knöpfe in
+// einem Filter heißen "eins davon reicht" (z. B. Fire oder Water).
 // Name, Kartentext und Schlagworte sucht das gemeinsame Suchfeld der Ansicht (queryInput),
 // siehe searchEntries in logic/filter.js.
 // Wird von "Suche → Suchen", "Sammlung → Karten" und "Deck → Hinzufügen" benutzt, damit alle
@@ -9,60 +11,89 @@
 
 import { getFilterOptions } from '../logic/filter.js';
 import { elementLabel } from './cardList.js';
-import { fillSelect } from './ui.js';
 import { loadCardTags, getTagMap } from './cardTags.js';
 
-// Ein Eintrag pro Auswahlliste:
-//   key     = Name des Kriteriums für filterEntries()
-//   label   = Beschriftung für Screenreader
-//   all     = Text des Eintrags "alle"
+// Ein Eintrag pro Filter:
+//   key     = Name des Kriteriums für filterEntries() (Wert: Liste der gewählten Werte)
+//   label   = Überschrift der Knopfreihe
 //   options = macht aus getFilterOptions() die Liste [{ value, label }]
+// Reihenfolge = Reihenfolge im Filterbereich: oft benutzte zuerst, Sets (lange Namen) zuletzt
 const FILTERS = [
   {
-    key: 'setCode', label: 'Set', all: 'Alle Sets',
-    options: ({ sets }) => sets.map((set) => ({ value: set.code, label: set.name })),
+    key: 'element', label: 'Element',
+    options: ({ elements }) => elements.map((element) => ({ value: element, label: elementLabel(element) })),
   },
   {
-    key: 'type', label: 'Typ', all: 'Alle Typen',
+    key: 'type', label: 'Typ',
     options: ({ types }) => types.map((type) => ({ value: type, label: type })),
   },
   {
-    key: 'rarity', label: 'Seltenheit', all: 'Alle Seltenheiten',
+    key: 'rarity', label: 'Seltenheit',
     options: ({ rarities }) => rarities.map((rarity) => ({ value: rarity, label: rarity })),
   },
   {
-    key: 'element', label: 'Element', all: 'Alle Elemente',
-    options: ({ elements }) => elements.map((element) => ({ value: element, label: elementLabel(element) })),
+    key: 'setCode', label: 'Set',
+    options: ({ sets }) => sets.map((set) => ({ value: set.code, label: set.name })),
   },
 ];
 
 // Baut die Filter in den Platzhalter container.
-// onChange wird bei jeder geänderten Auswahl und jeder Eingabe im Textfeld aufgerufen.
+// onChange wird bei jedem Tipp auf einen Filterknopf aufgerufen.
 // options:
 //   queryInput – das Suchfeld der Ansicht; der Knopf "Filter" kommt rechts daneben
 //   extras     – weitere Auswahllisten der Ansicht (z. B. Herkunft in der Sammlung). Sie wandern
 //                mit in den einklappbaren Bereich und zählen mit. Ihre eigenen "change"-Listener
 //                bleiben in der Ansicht; "Zurücksetzen" löst bei ihnen ein "change" aus.
 // Rückgabe:
-//   fill(entries)  – Auswahllisten aus diesen Karten füllen (bisherige Auswahl bleibt, falls möglich)
-//   criteria()     – gewählte Werte, z. B. { setCode: 'ALP', rarity: '', element: 'fire', tagsByCard }
+//   fill(entries)  – Knöpfe aus diesen Karten bauen (bisherige Auswahl bleibt, falls möglich)
+//   criteria()     – gewählte Werte, z. B. { setCode: ['ALP'], rarity: [], element: ['Fire', 'Water'], tagsByCard }
 //   isActive()     – ist mindestens ein Filter gesetzt?
 //   reset()        – alle Filter leeren, ohne onChange aufzurufen (z. B. beim Öffnen eines anderen Decks)
 export function createCardFilters(container, onChange, { queryInput = null, extras = [] } = {}) {
   container.classList.add('card-filters');
 
-  const row = document.createElement('div');
-  row.className = 'filter-row';
-  const selects = FILTERS.map((filter) => {
-    const select = document.createElement('select');
-    select.setAttribute('aria-label', filter.label);
-    select.addEventListener('change', () => {
-      updateToggle();
-      onChange();
-    });
-    return select;
+  // Pro Filter: Überschrift und eine Reihe Knöpfe. selected[i] = gewählte Werte des Filters i
+  const selected = FILTERS.map(() => new Set());
+  const chipRows = FILTERS.map((filter) => {
+    const chips = document.createElement('div');
+    chips.className = 'chip-row';
+    chips.setAttribute('role', 'group');
+    chips.setAttribute('aria-label', filter.label);
+    return chips;
   });
-  row.replaceChildren(...selects);
+  const groups = FILTERS.map((filter, i) => {
+    const group = document.createElement('div');
+    group.className = 'chip-group';
+    const title = document.createElement('div');
+    title.className = 'chip-group-title';
+    title.textContent = filter.label;
+    group.append(title, chipRows[i]);
+    return group;
+  });
+
+  // Knöpfe eines Filters neu bauen. Nicht mehr vorhandene Werte fallen aus der Auswahl.
+  function buildChips(i, options) {
+    const values = new Set(options.map((option) => option.value));
+    for (const value of selected[i]) {
+      if (!values.has(value)) selected[i].delete(value);
+    }
+    chipRows[i].replaceChildren(...options.map(({ value, label }) => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'chip';
+      chip.textContent = label;   // textContent: Werte aus den Daten nie als HTML
+      chip.setAttribute('aria-pressed', String(selected[i].has(value)));
+      chip.addEventListener('click', () => {
+        if (selected[i].has(value)) selected[i].delete(value);
+        else selected[i].add(value);
+        chip.setAttribute('aria-pressed', String(selected[i].has(value)));
+        updateToggle();
+        onChange();
+      });
+      return chip;
+    }));
+    groups[i].hidden = options.length === 0;
+  }
 
   // Zusätzliche Auswahllisten der Ansicht: nur die Anzeige auf dem Knopf aktualisieren
   for (const extra of extras) {
@@ -86,7 +117,7 @@ export function createCardFilters(container, onChange, { queryInput = null, extr
   panel.className = 'filter-panel';
   panel.id = `${container.id || 'card'}-filter-panel`;
   panel.hidden = true;
-  panel.append(row, ...extras, resetButton);
+  panel.append(...groups, ...extras, resetButton);
   container.replaceChildren(panel);
 
   // Knopf "Filter" neben dem Namensfeld (ohne Namensfeld: über dem Bereich)
@@ -108,9 +139,10 @@ export function createCardFilters(container, onChange, { queryInput = null, extr
     container.prepend(toggle);
   }
 
-  // Wie viele Filter sind gesetzt? ("Alle …" zählt nicht)
+  // Wie viele Knöpfe sind an (plus gesetzte Zusatzlisten wie die Herkunft)?
   function activeCount() {
-    return [...selects, ...extras].filter((select) => select.value !== '').length;
+    return selected.reduce((sum, set) => sum + set.size, 0) +
+      extras.filter((select) => select.value !== '').length;
   }
 
   // Beschriftung des Knopfs: "Filter", "Filter (2)"; Pfeil zeigt auf- oder zugeklappt
@@ -123,7 +155,11 @@ export function createCardFilters(container, onChange, { queryInput = null, extr
   }
 
   function reset() {
-    [...selects, ...extras].forEach((select) => { select.value = ''; });
+    selected.forEach((set) => set.clear());
+    chipRows.forEach((chips) => {
+      chips.querySelectorAll('.chip').forEach((chip) => chip.setAttribute('aria-pressed', 'false'));
+    });
+    extras.forEach((select) => { select.value = ''; });
     updateToggle();
   }
 
@@ -142,12 +178,12 @@ export function createCardFilters(container, onChange, { queryInput = null, extr
   return {
     fill(entries) {
       const options = getFilterOptions(entries);
-      FILTERS.forEach((filter, i) => fillSelect(selects[i], filter.all, filter.options(options)));
+      FILTERS.forEach((filter, i) => buildChips(i, filter.options(options)));
       updateToggle();   // eine Auswahl kann beim Füllen weggefallen sein
     },
     criteria() {
       return {
-        ...Object.fromEntries(FILTERS.map((filter, i) => [filter.key, selects[i].value])),
+        ...Object.fromEntries(FILTERS.map((filter, i) => [filter.key, [...selected[i]]])),
         tagsByCard: getTagMap(),   // das Suchfeld findet auch eigene Schlagworte
       };
     },
