@@ -11,7 +11,7 @@
   --success: #8fc78a;
 
   --touch: 48px;       /* Mindesthöhe für Touch-Flächen (Android-Empfehlung) */
-  --nav-height: 60px;
+  --nav-height: 64px;
   --gap: 16px;
 }
 
@@ -953,17 +953,24 @@ main {
   display: none;
 }
 
-/* ===== Navigation unten ===== */
+/* ===== Navigation unten =====
+   Symbol über kurzer Beschriftung. Der aktive Punkt bekommt eine farbige "Pille"
+   hinter dem Symbol (wie bei Android-Apps), die übrigen bleiben gedämpft. */
 .bottom-nav {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
+  z-index: 10;
   display: flex;
   height: calc(var(--nav-height) + env(safe-area-inset-bottom));
-  padding-bottom: env(safe-area-inset-bottom);
-  background: var(--surface);
+  padding: 0 4px env(safe-area-inset-bottom);
+  /* leicht durchscheinend, damit die Leiste über dem Inhalt "schwebt" */
+  background: rgba(42, 39, 35, 0.94);
   border-top: 1px solid var(--border);
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.35);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
 }
 
 /* Alle Navigationspunkte gleich breit → große Touch-Flächen */
@@ -971,18 +978,62 @@ main {
   flex: 1;
   min-width: 0;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 3px;
   min-height: var(--touch);
   color: var(--text-muted);
   text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Fläche für das Symbol; wird beim aktiven Punkt zur farbigen Pille */
+.nav-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 30px;
+  border-radius: 15px;
+  transition: background-color 0.15s;
+}
+
+.nav-icon svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.nav-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   /* klein genug, dass sechs Punkte auch auf schmale Handys passen */
-  font-size: 0.75rem;
+  font-size: 0.7rem;
+  line-height: 1.2;
+}
+
+/* Kurzes Feedback beim Antippen */
+.bottom-nav a:active .nav-icon {
+  background: rgba(241, 236, 228, 0.08);
 }
 
 /* Aktive Ansicht hervorheben (app.js setzt aria-current="page") */
 .bottom-nav a[aria-current="page"] {
   color: var(--accent);
+}
+
+.bottom-nav a[aria-current="page"] .nav-icon {
+  background: rgba(217, 164, 65, 0.18);
+}
+
+.bottom-nav a[aria-current="page"] .nav-label {
   font-weight: 600;
 }
 

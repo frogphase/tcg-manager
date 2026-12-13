@@ -634,14 +634,35 @@
   </main>
 
   <!-- Navigation unten: mit dem Daumen gut erreichbar -->
-  <nav class="bottom-nav">
-    <a href="#suche" data-view="suche">Suche</a>
-    <a href="#sammlung" data-view="sammlung">Sammlung</a>
-    <a href="#decks" data-view="decks">Decks</a>
-    <a href="#tagebuch" data-view="tagebuch">Tagebuch</a>
-    <a href="#freunde" data-view="freunde">Freunde</a>
-    <!-- Kurz "Optionen", damit sechs Punkte nebeneinander passen; die Seite heißt "Einstellungen" -->
-    <a href="#einstellungen" data-view="einstellungen">Optionen</a>
+  <!-- Navigation unten: mit dem Daumen gut erreichbar.
+       Die Symbole sind selbst gezeichnete SVG-Linien (stroke = Textfarbe), damit sie ohne
+       Bilddateien offline klappen und die Farbe des Links übernehmen. -->
+  <nav class="bottom-nav" aria-label="Hauptnavigation">
+    <a href="#suche" data-view="suche">
+      <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></span>
+      <span class="nav-label">Suche</span>
+    </a>
+    <a href="#sammlung" data-view="sammlung">
+      <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="13" height="17" rx="2"/><path d="M4 7v12a2 2 0 0 0 2 2h9"/></svg></span>
+      <span class="nav-label">Sammlung</span>
+    </a>
+    <a href="#decks" data-view="decks">
+      <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="7" width="11" height="15" rx="2" transform="rotate(-12 10.5 14.5)"/><rect x="9" y="4" width="11" height="15" rx="2" transform="rotate(8 14.5 11.5)"/></svg></span>
+      <span class="nav-label">Decks</span>
+    </a>
+    <a href="#tagebuch" data-view="tagebuch">
+      <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v16H6.5A1.5 1.5 0 0 0 5 20.5z"/><path d="M5 20.5A1.5 1.5 0 0 0 6.5 22H19v-3"/><path d="M9 7.5h6M9 11h4"/></svg></span>
+      <span class="nav-label">Tagebuch</span>
+    </a>
+    <a href="#freunde" data-view="freunde">
+      <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M15.5 4.8a3.5 3.5 0 0 1 0 6.4M18 14.6c2.1.7 3.5 2.7 3.5 5.4"/></svg></span>
+      <span class="nav-label">Freunde</span>
+    </a>
+    <a href="#einstellungen" data-view="einstellungen">
+      <!-- Kurz "Optionen", damit sechs Punkte nebeneinander passen; die Seite heißt "Einstellungen" -->
+      <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg></span>
+      <span class="nav-label">Optionen</span>
+    </a>
   </nav>
 </body>
 </html>
