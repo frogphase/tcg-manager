@@ -18,7 +18,7 @@ import {
   fromServerRow, MAX_QUANTITY, COLLECTION_TABLE, DECKS_TABLE, SOURCES_TABLE, CARD_TAGS_TABLE, DIARY_TABLE,
 } from './logic/sync.js';
 import { normalizeDeckCards, MAX_DECK_NAME_LENGTH, MAX_DECK_NOTE_LENGTH } from './logic/decks.js';
-import { cleanSourceFields, planQuantityChange, planAssignUnknown } from './logic/sources.js';
+import { cleanSourceFields, planQuantityChange, planAssignUnknown, planMoveToUnknown } from './logic/sources.js';
 import { cleanTags } from './logic/tags.js';
 import { cleanDiaryFields, makeDeckSnapshot, planSourceEntries, sourceMirror } from './logic/diary.js';
 
@@ -629,12 +629,14 @@ export async function deleteSource(sourceId) {
   try {
     const source = await sources.get(sourceId);
     if (source && source.user_id === userId && !source.deleted) {
-      const entries = (await collection.index('source_id').getAll(sourceId))
-        .filter((entry) => entry.user_id === userId);
-      for (const entry of entries) {
-        const changed = { ...entry, source_id: null, updated_at: now };
-        // Gelöschte, noch nicht hochgeladene Einträge bleiben gelöscht
-        await collection.put(synced && !entry.deleted ? markChanged(changed, now) : changed);
+      // Karten dieser Quelle → "Herkunft unbekannt", mit vorhandenen Einträgen "unbekannt"
+      // zusammengelegt (sonst entstehen Doppelte, siehe planMoveToUnknown)
+      const all = await collection.index('user_id').getAll(userId);
+      const plan = planMoveToUnknown(all.filter((e) => !e.deleted), (id) => id === sourceId);
+      await putCollectionPlan(collection, plan, synced, now);
+      // Gelöschte, noch nicht hochgeladene Einträge bleiben gelöscht, verlieren nur den Verweis
+      for (const entry of all.filter((e) => e.deleted && e.source_id === sourceId)) {
+        await collection.put({ ...entry, source_id: null, updated_at: now });
       }
       // Tagebuch-Einträge zu dieser Quelle bleiben, nur die Verknüpfung fällt weg
       const linked = (await diary.index('user_id').getAll(userId)).filter((e) => e.source_id === sourceId);
@@ -653,6 +655,22 @@ export async function deleteSource(sourceId) {
   } catch (error) {
     tx.done.catch(() => {});
     throw error;
+  }
+}
+
+// Speichert einen Plan { put, remove } für die Sammlung (innerhalb einer laufenden Transaktion).
+// Angemeldet werden wegfallende Einträge nur als gelöscht markiert, bis der Server Bescheid weiß.
+async function putCollectionPlan(store, plan, synced, now) {
+  for (const entry of plan.put) {
+    const changed = { ...entry, updated_at: now };
+    await store.put(synced ? markChanged(changed, now) : changed);
+  }
+  for (const entry of plan.remove) {
+    if (synced) {
+      await store.put(markChanged({ ...entry, deleted: true }, now));
+    } else {
+      await store.delete(entry.id);
+    }
   }
 }
 
@@ -675,17 +693,7 @@ export async function assignUnknownToSource(sourceId, printingIds) {
     const entries = (await store.index('user_id').getAll(userId)).filter((e) => !e.deleted);
     const plan = planAssignUnknown(entries, new Set(printingIds), sourceId);
 
-    for (const entry of plan.put) {
-      const changed = { ...entry, updated_at: now };
-      await store.put(synced ? markChanged(changed, now) : changed);
-    }
-    for (const entry of plan.remove) {
-      if (synced) {
-        await store.put(markChanged({ ...entry, deleted: true }, now));
-      } else {
-        await store.delete(entry.id);
-      }
-    }
+    await putCollectionPlan(store, plan, synced, now);
     await tx.done;
     if (synced && plan.copies > 0) requestSync();
     return plan.copies;
@@ -1175,7 +1183,15 @@ async function fixOrphanSources(userId, storeName) {
   const sourceIds = new Set(sources.filter((s) => !s.deleted).map((s) => s.id));
   const store = tx.objectStore(storeName);
   const entries = await store.index('user_id').getAll(userId);
-  const fixed = planOrphanSourceFix(entries, sourceIds, new Date().toISOString());
+  const now = new Date().toISOString();
+  if (storeName === 'collection') {
+    // Sammlung: wie beim Löschen einer Quelle mit vorhandenen Einträgen "unbekannt" zusammenlegen
+    const plan = planMoveToUnknown(entries.filter((e) => !e.deleted), (id) => !sourceIds.has(id));
+    await putCollectionPlan(store, plan, true, now);
+    await tx.done;
+    return;
+  }
+  const fixed = planOrphanSourceFix(entries, sourceIds, now);
   await finish(tx, fixed.map((entry) => store.put(entry)));
 }
 

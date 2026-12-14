@@ -217,3 +217,35 @@ export function planAssignUnknown(entries, printingIds, sourceId) {
   }
   return { put, remove, copies };
 }
+
+// ===== Quelle fällt weg =====
+
+// Plan: Karten aus weggefallenen Quellen bekommen "Herkunft unbekannt".
+//   entries = nicht gelöschte Sammlungseinträge EINES Nutzers
+//   isGone  = Funktion source_id → true, wenn diese Quelle wegfällt
+// Gibt es für einen Druck schon einen Eintrag "unbekannt", werden die Anzahlen dort
+// dazugezählt. Sonst gäbe es zwei Einträge mit gleichem Druck und gleicher Herkunft, und der
+// Abgleich hielte sie für Doppelte von zwei Geräten (er behält nur die größere Anzahl).
+// Liefert { put: [geänderte Einträge], remove: [Einträge, die wegfallen] } wie planAssignUnknown.
+export function planMoveToUnknown(entries, isGone) {
+  const targets = new Map(entries
+    .filter((e) => !e.source_id)
+    .map((e) => [e.printing_id, { entry: e, changed: false }]));
+  const remove = [];
+
+  for (const entry of entries) {
+    if (!entry.source_id || !isGone(entry.source_id)) continue;
+    const target = targets.get(entry.printing_id);
+    if (target) {
+      const quantity = Math.min(MAX_QUANTITY, target.entry.quantity + entry.quantity);
+      target.entry = { ...target.entry, quantity };
+      target.changed = true;
+      remove.push(entry);
+    } else {
+      // Erster Eintrag "unbekannt" für diesen Druck: einfach umhängen
+      targets.set(entry.printing_id, { entry: { ...entry, source_id: null }, changed: true });
+    }
+  }
+  const put = [...targets.values()].filter((t) => t.changed).map((t) => t.entry);
+  return { put, remove };
+}
