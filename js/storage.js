@@ -196,6 +196,13 @@ export async function getCollection() {
 // Transaktionen nacheinander ab. So entstehen bei schnellem Doppeltipp auf "+"
 // keine zwei Einträge (Race Condition).
 export async function changeQuantity(printingId, delta, options = {}) {
+  return (await changeQuantityWithUndo(printingId, delta, options)).total;
+}
+
+// Wie changeQuantity, liefert aber zusätzlich, wie man die Änderung genau rückgängig macht:
+// { total, undo: [{ source_id, delta }] }. So kommt z. B. ein per Minus entferntes Exemplar
+// beim „Rückgängig“ wieder in die Herkunft, aus der es genommen wurde.
+export async function changeQuantityWithUndo(printingId, delta, options = {}) {
   const db = await getDB();
   const tx = db.transaction(['collection', 'sources'], 'readwrite');
   try {
@@ -203,10 +210,29 @@ export async function changeQuantity(printingId, delta, options = {}) {
       (entries) => planQuantityChange(entries, delta, options.sourceId));
     await tx.done;
     if (result.changed && isSynced(currentUserId())) requestSync();
-    return result.total;
+    return { total: result.total, undo: result.deltas.map((d) => ({ ...d, delta: -d.delta })) };
   } catch (error) {
     // Die Transaktion bricht bei einem Fehler von selbst ab.
     // tx.done "abholen", damit kein unbehandelter Fehler in der Konsole landet.
+    tx.done.catch(() => {});
+    throw error;
+  }
+}
+
+// Macht eine Änderung rückgängig: undo = Liste aus changeQuantityWithUndo.
+// Alles in EINER Transaktion. Liefert die neue Gesamt-Anzahl des Drucks.
+export async function undoQuantityChange(printingId, undo) {
+  const db = await getDB();
+  const tx = db.transaction(['collection', 'sources'], 'readwrite');
+  try {
+    const result = await applyQuantityChanges(tx, printingId, (entries) => undo.map(({ source_id: sourceId, delta }) => {
+      const current = entries.find((e) => (e.source_id ?? null) === sourceId)?.quantity ?? 0;
+      return { source_id: sourceId, quantity: Math.min(MAX_QUANTITY, Math.max(0, current + delta)) };
+    }));
+    await tx.done;
+    if (result.changed && isSynced(currentUserId())) requestSync();
+    return result.total;
+  } catch (error) {
     tx.done.catch(() => {});
     throw error;
   }
@@ -238,7 +264,7 @@ export async function moveCopies(printingId, fromSourceId, toSourceId) {
 
 // Gemeinsamer Teil von changeQuantity und moveCopies (innerhalb einer laufenden Transaktion).
 //   plan(entries) liefert [{ source_id, quantity }] (siehe planQuantityChange)
-// Liefert { changed, total }.
+// Liefert { changed, total, deltas: [{ source_id, delta }] } (deltas = was sich pro Herkunft geändert hat).
 async function applyQuantityChanges(tx, printingId, plan) {
   const userId = currentUserId();
   const synced = isSynced(userId);
@@ -247,6 +273,12 @@ async function applyQuantityChanges(tx, printingId, plan) {
 
   const all = (await store.index('printing_id').getAll(printingId)).filter((e) => e.user_id === userId);
   const changes = plan(all.filter((e) => !e.deleted));
+  const quantityBefore = (sourceId) => all
+    .filter((e) => !e.deleted && (e.source_id ?? null) === sourceId)
+    .reduce((sum, e) => sum + e.quantity, 0);
+  const deltas = changes
+    .map(({ source_id: sourceId, quantity }) => ({ source_id: sourceId, delta: quantity - quantityBefore(sourceId) }))
+    .filter((d) => d.delta !== 0);
 
   // Nur auf eigene, vorhandene Quellen verweisen (sonst lehnt der Server den Eintrag ab)
   for (const { source_id: sourceId } of changes) {
@@ -291,7 +323,7 @@ async function applyQuantityChanges(tx, printingId, plan) {
 
   const after = (await store.index('printing_id').getAll(printingId))
     .filter((e) => e.user_id === userId && !e.deleted);
-  return { changed: changes.length > 0, total: after.reduce((sum, e) => sum + e.quantity, 0) };
+  return { changed: changes.length > 0, total: after.reduce((sum, e) => sum + e.quantity, 0), deltas };
 }
 
 // Ersetzt die komplette Sammlung des aktuellen Nutzers (beim Backup-Import),

@@ -1,7 +1,7 @@
 // cardList.js – gemeinsamer Baustein für Suche und "Meine Sammlung":
 // eine Kartenzeile, die sich antippen lässt und dann ihre Schlagworte und Drucke mit −/+ zeigt.
 
-import { changeQuantity } from '../storage.js';
+import { changeQuantityWithUndo, undoQuantityChange } from '../storage.js';
 import { countOwned } from '../logic/stats.js';
 import { imageUrl } from '../cardImages.js';
 import { officialCardUrl } from '../cardLinks.js';
@@ -120,7 +120,8 @@ function updateOwnedBadge(badge, count) {
 //     onToggle:   wird beim Antippen des Kopfes aufgerufen,
 //     source:     Name der Ansicht ('search', 'collection'), wird im Signal mitgeschickt,
 //     onChange:   optional, wird nach jeder erfolgreichen Änderung aufgerufen,
-//     changeFn:   optional, ersetzt das Speichern bei −/+: async (printing, delta) → neue Anzahl
+//     changeFn:   optional, ersetzt das Speichern bei −/+: async (printing, delta) →
+//                 { quantity: neue Anzahl, undo: async () → Anzahl nach dem Rückgängigmachen }
 //                 für diese Zeile (z. B. Sammlung mit Herkunft-Filter),
 //     editable:   false = keine −/+ Buttons, nur die Anzahl (Standard true),
 //     renderExtra: optional, (printing) → Element unter der Zeile eines Drucks oder null
@@ -240,30 +241,44 @@ function renderPrintings(entry, badge, {
     };
     showQuantity(quantities.get(printing.id) ?? 0);
 
+    // Neue Anzahl in dieser Zeile, im Kartenkopf und in der Ansicht eintragen
+    const showResult = (newQuantity) => {
+      if (newQuantity === 0) {
+        quantities.delete(printing.id);
+      } else {
+        quantities.set(printing.id, newQuantity);
+      }
+      showQuantity(newQuantity);
+      if (badge) updateOwnedBadge(badge, countOwned(entry.printings, quantities));
+      errorEl.textContent = '';
+      onChange?.();
+    };
+
+    // Speichern ohne eigene changeFn: Gesamt-Anzahl plus passendes „Rückgängig“
+    const save = async (delta) => {
+      const { total, undo } = await changeQuantityWithUndo(printing.id, delta);
+      return { quantity: total, undo: () => undoQuantityChange(printing.id, undo) };
+    };
+
     // Speichert die Änderung und aktualisiert danach nur die betroffenen Anzeigen
     // (kein Neuaufbau der ganzen Liste → Scrollposition bleibt, schnelles Tippen klappt).
-    // isUndo = true: Tipp auf „Rückgängig“ (dann kein neuer Hinweis, und die eigene Ansicht
-    // lädt über das Signal neu, weil die Zeile inzwischen neu gebaut sein kann).
-    const change = async (delta, isUndo = false) => {
+    const change = async (delta) => {
       try {
-        const newQuantity = changeFn
-          ? await changeFn(printing, delta)
-          : await changeQuantity(printing.id, delta);
-        if (newQuantity === 0) {
-          quantities.delete(printing.id);
-        } else {
-          quantities.set(printing.id, newQuantity);
-        }
-        showQuantity(newQuantity);
-        if (badge) updateOwnedBadge(badge, countOwned(entry.printings, quantities));
-        errorEl.textContent = '';
+        const { quantity, undo } = changeFn ? await changeFn(printing, delta) : await save(delta);
+        showResult(quantity);
         // Signal an andere Ansichten; source sagt, wer geändert hat
-        window.dispatchEvent(new CustomEvent('collection-changed', { detail: { source: isUndo ? 'undo' : source } }));
-        onChange?.();
-        if (!isUndo) {
-          const sign = delta > 0 ? '+1' : '−1';
-          showUndoToast(`${sign} ${entry.card.name} · ${label} (jetzt ${newQuantity})`, () => change(-delta, true));
-        }
+        window.dispatchEvent(new CustomEvent('collection-changed', { detail: { source } }));
+        const sign = delta > 0 ? '+1' : '−1';
+        showUndoToast(`${sign} ${entry.card.name} · ${label} (jetzt ${quantity})`, async () => {
+          try {
+            showResult(await undo());
+            // Auch die eigene Ansicht lädt neu (source 'undo'): Die Zeile kann inzwischen neu gebaut sein.
+            window.dispatchEvent(new CustomEvent('collection-changed', { detail: { source: 'undo' } }));
+          } catch (error) {
+            console.error('Rückgängig fehlgeschlagen:', error);
+            errorEl.textContent = `Rückgängig fehlgeschlagen: ${error.message}`;
+          }
+        });
       } catch (error) {
         console.error('Sammlung konnte nicht geändert werden:', error);
         errorEl.textContent = `Speichern fehlgeschlagen: ${error.message}`;

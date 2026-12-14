@@ -67,7 +67,7 @@ Die App muss weiterhin ohne Anmeldung und ohne Internet voll nutzbar bleiben.
 - Große Touch-Flächen (z. B. +/- Buttons für die Anzahl)
 - Schnelle Suche ist wichtiger als hübsche Animationen
 - Eigene Lade- und Fehlerzustände, keine stillen Fehler
-- Schutz vor Fehltipps: In aufgeklappten Karten (Suche, Sammlung, Sets) sind −/+ gesperrt, bis man „Anzahl ändern“ antippt (gilt für diese Karte, bis sie zugeklappt wird). Nach jedem −/+ erscheint unten kurz ein Hinweis mit „Rückgängig“ (`cardList.js`). „Erfassen“ bleibt ohne Sperre.
+- Schutz vor Fehltipps: In aufgeklappten Karten (Suche, Sammlung, Sets) sind −/+ gesperrt, bis man „Anzahl ändern“ antippt (gilt für diese Karte, bis sie zugeklappt wird). Nach jedem −/+ erscheint unten kurz ein Hinweis mit „Rückgängig“, das auch die Herkunft wiederherstellt (`cardList.js`, `changeQuantityWithUndo`/`undoQuantityChange` in `storage.js`). „Erfassen“ bleibt ohne Sperre.
 
 ## Funktionen – Reihenfolge
 **MVP (fertig):**

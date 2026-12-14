@@ -3,7 +3,7 @@
 // Daten kommen nur über storage.js, Filtern/Zählen nur über logic/.
 
 import {
-  getAllCards, getAllPrintings, getCollection, getSources, changeQuantity, moveCopies,
+  getAllCards, getAllPrintings, getCollection, getSources, changeQuantity, changeQuantityWithUndo, undoQuantityChange, moveCopies,
 } from '../storage.js';
 import { buildSearchEntries, searchEntries } from '../logic/filter.js';
 import {
@@ -107,6 +107,22 @@ async function changeFromCollection(printing, delta, sourceId = filterSourceId(e
   await changeQuantity(printing.id, delta, sourceId === undefined ? {} : { sourceId });
   await afterChange();
   return quantities.get(printing.id) ?? 0;
+}
+
+// −/+ im Kartenkopf-Bereich (cardList.js): wie changeFromCollection, mit „Rückgängig“,
+// das genau die Herkunft wiederherstellt, die sich geändert hat.
+async function changeWithUndo(printing, delta) {
+  const sourceId = filterSourceId(el('collection-source-filter').value);
+  const { undo } = await changeQuantityWithUndo(printing.id, delta, sourceId === undefined ? {} : { sourceId });
+  await afterChange();
+  return {
+    quantity: quantities.get(printing.id) ?? 0,
+    undo: async () => {
+      await undoQuantityChange(printing.id, undo);
+      await afterChange();
+      return quantities.get(printing.id) ?? 0;
+    },
+  };
 }
 
 async function afterChange() {
@@ -298,7 +314,7 @@ function render() {
       // Bei einer Gruppe (z. B. "alle Booster-Displays") ist unklar, welche Quelle sich ändern
       // soll. Dann nur über die Aufschlüsselung darunter ändern.
       editable: !filter.startsWith('group:'),
-      changeFn: changeFromCollection,
+      changeFn: changeWithUndo,
       renderExtra: renderSourceBreakdown,
     })
   ), nameCount, results.length));
