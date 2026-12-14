@@ -106,7 +106,7 @@ export function formatSourceDate(isoDate) {
 
 // ===== Anzahl ändern: aus welcher Quelle? =====
 
-// Reihenfolge beim Wegnehmen ohne bestimmte Quelle (Minus-Regel, mit Philipp abgesprochen):
+// Reihenfolge beim Wegnehmen ohne bestimmte Quelle (Minus-Regel):
 // zuerst Exemplare ohne Herkunft, dann das zuletzt hinzugefügte (neuester Eintrag zuerst).
 export function removalOrder(entries) {
   return [...entries].sort((a, b) =>
