@@ -8,6 +8,11 @@ import { officialCardUrl } from '../cardLinks.js';
 import { openImageViewer } from './imageViewer.js';
 import { getTagsOf, tagLineText, renderTagEditor } from './cardTags.js';
 
+// Schutz vor versehentlichem Tippen: −/+ sind gesperrt, bis man bei einer Karte
+// „Anzahl ändern“ antippt. Entsperrt bleibt nur diese eine Karte, bis sie zugeklappt wird.
+// (Modulweit gemerkt, weil die Listen nach jeder Änderung neu aufgebaut werden.)
+let unlockedCardId = null;
+
 // Element mit Klasse und Text erzeugen (Text per textContent → Schutz vor XSS)
 export function make(tag, className, text) {
   const element = document.createElement(tag);
@@ -122,6 +127,8 @@ function updateOwnedBadge(badge, count) {
 //   }
 export function renderCardItem(entry, options) {
   const { card, sets, printings } = entry;
+  // Zugeklappt → beim nächsten Aufklappen wieder gesperrt
+  if (!options.isExpanded && unlockedCardId === card.id) unlockedCardId = null;
   const item = make('li', 'card-item');
 
   // Der ganze Kopf ist ein Button: große Touch-Fläche zum Auf-/Zuklappen.
@@ -235,7 +242,9 @@ function renderPrintings(entry, badge, {
 
     // Speichert die Änderung und aktualisiert danach nur die betroffenen Anzeigen
     // (kein Neuaufbau der ganzen Liste → Scrollposition bleibt, schnelles Tippen klappt).
-    const change = async (delta) => {
+    // isUndo = true: Tipp auf „Rückgängig“ (dann kein neuer Hinweis, und die eigene Ansicht
+    // lädt über das Signal neu, weil die Zeile inzwischen neu gebaut sein kann).
+    const change = async (delta, isUndo = false) => {
       try {
         const newQuantity = changeFn
           ? await changeFn(printing, delta)
@@ -249,8 +258,12 @@ function renderPrintings(entry, badge, {
         if (badge) updateOwnedBadge(badge, countOwned(entry.printings, quantities));
         errorEl.textContent = '';
         // Signal an andere Ansichten; source sagt, wer geändert hat
-        window.dispatchEvent(new CustomEvent('collection-changed', { detail: { source } }));
+        window.dispatchEvent(new CustomEvent('collection-changed', { detail: { source: isUndo ? 'undo' : source } }));
         onChange?.();
+        if (!isUndo) {
+          const sign = delta > 0 ? '+1' : '−1';
+          showUndoToast(`${sign} ${entry.card.name} · ${label} (jetzt ${newQuantity})`, () => change(-delta, true));
+        }
       } catch (error) {
         console.error('Sammlung konnte nicht geändert werden:', error);
         errorEl.textContent = `Speichern fehlgeschlagen: ${error.message}`;
@@ -272,6 +285,52 @@ function renderPrintings(entry, badge, {
     list.append(row);
   }
 
-  container.append(list, errorEl);
+  container.append(list);
+  if (editable) {
+    // Gesperrt: Die Anzahlen sind zu sehen, −/+ blendet CSS aus (Klasse qty-locked)
+    const locked = unlockedCardId !== entry.card.id;
+    container.classList.toggle('qty-locked', locked);
+    const unlock = make('button', 'qty-unlock', 'Anzahl ändern');
+    unlock.type = 'button';
+    unlock.hidden = !locked;
+    unlock.addEventListener('click', () => {
+      unlockedCardId = entry.card.id;
+      container.classList.remove('qty-locked');
+      unlock.hidden = true;
+    });
+    container.append(unlock);
+  }
+  container.append(errorEl);
   return container;
+}
+
+// ===== Hinweis „Rückgängig“ =====
+// Nach jedem −/+ erscheint unten kurz, was sich geändert hat, mit „Rückgängig“.
+// Ein neuer Hinweis ersetzt den alten.
+const UNDO_SECONDS = 6;
+let undoToast = null;
+let undoTimer = null;
+
+function hideUndoToast() {
+  clearTimeout(undoTimer);
+  undoToast?.remove();
+  undoToast = null;
+}
+
+function showUndoToast(text, undo) {
+  hideUndoToast();
+  const toast = make('div', 'undo-toast');
+  toast.setAttribute('role', 'status');
+  const button = make('button', 'undo-button', 'Rückgängig');
+  button.type = 'button';
+  button.addEventListener('click', () => {
+    hideUndoToast();
+    undo();
+  });
+  toast.append(make('span', 'undo-text', text), button);
+  // Ist gerade die Großansicht offen (<dialog>), muss der Hinweis darin liegen,
+  // sonst liegt er unter ihr und ist nicht antippbar.
+  (document.querySelector('dialog[open]') ?? document.body).append(toast);
+  undoToast = toast;
+  undoTimer = setTimeout(hideUndoToast, UNDO_SECONDS * 1000);
 }

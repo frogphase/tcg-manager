@@ -2419,3 +2419,96 @@ a.button {
   margin-top: 8px;
   padding: 8px 10px;
 }
+
+/* Hinweis in der Sammlung, solange nach Herkunft gefiltert wird */
+.source-filter-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  font-size: 0.9rem;
+}
+
+.source-filter-hint[hidden] {
+  display: none;
+}
+
+.source-filter-text {
+  flex: 1;
+}
+
+.source-filter-reset {
+  flex-shrink: 0;
+  min-height: var(--touch);
+  padding: 0 12px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+}
+
+/* Schutz vor versehentlichem Tippen: −/+ der Drucke erst nach „Anzahl ändern“ (cardList.js).
+   Die Herkunft-Aufschlüsselung darunter ist eigens aufzuklappen und bleibt deshalb bedienbar. */
+.qty-locked .printing-row > .qty-controls .qty-button {
+  display: none;
+}
+
+.qty-unlock {
+  display: block;
+  min-height: var(--touch);
+  margin: 6px 0 0 auto;
+  padding: 0 16px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+}
+
+.qty-unlock[hidden] {
+  display: none;
+}
+
+/* Hinweis „+1 … · Rückgängig“ unten, über der Navigationsleiste */
+.undo-toast {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(var(--nav-height) + 12px + env(safe-area-inset-bottom));
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 6px 6px 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #2a2723;
+  color: var(--text);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  font-size: 0.9rem;
+}
+
+.undo-text {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.undo-button {
+  flex-shrink: 0;
+  min-height: var(--touch);
+  padding: 0 14px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 700;
+}

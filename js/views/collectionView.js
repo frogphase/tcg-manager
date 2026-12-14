@@ -226,9 +226,34 @@ function renderSummary() {
     ' hier nicht angezeigt. Aktualisiere die Kartendaten in den Einstellungen.';
 }
 
+// Hinweis über der Liste, solange eine Herkunft gewählt ist: Die Anzahlen zählen dann nur
+// diese Herkunft (die Suche zählt immer alle). Sichtbar auch bei zugeklapptem Filter.
+function renderSourceHint() {
+  const select = el('collection-source-filter');
+  const hint = el('collection-source-hint');
+  hint.hidden = select.value === '';
+  if (hint.hidden) {
+    hint.replaceChildren();
+    return;
+  }
+  const label = select.selectedOptions[0]?.textContent ?? '';
+  const reset = make('button', 'source-filter-reset', 'Alle zeigen');
+  reset.type = 'button';
+  reset.addEventListener('click', () => {
+    select.value = '';
+    // Wie eine Auswahl von Hand: Anzahlen neu berechnen, Filter-Knopf aktualisieren
+    select.dispatchEvent(new Event('change'));
+  });
+  hint.replaceChildren(
+    make('span', 'source-filter-text', `Nur Herkunft „${label}“: Anzahlen zählen nur diese Exemplare.`),
+    reset
+  );
+}
+
 function render() {
   filteredEntries = null;
   renderSummary();
+  renderSourceHint();
 
   if (entries.length === 0 && quantities.size > 0) {
     showStatus('Keine Kartendaten vorhanden. Lade sie in den Einstellungen, um deine Sammlung zu sehen.');
