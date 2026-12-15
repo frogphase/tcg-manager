@@ -7,6 +7,7 @@
 // dieselben Filter haben. Ein neuer Filter kommt nur hier in die Liste FILTERS.
 // Die Filter sind einklappbar: Neben dem Namensfeld steht ein Knopf "Filter (2)", der zeigt,
 // wie viele Filter gesetzt sind. Zugeklappt bleibt am Handy Platz für die Trefferliste.
+// Ganz oben steht der Knopf "★ Nur Favoriten" (Karten mit Stern, siehe logic/tags.js).
 // Die eigentliche Filterlogik steht in logic/filter.js (filterEntries).
 
 import { getFilterOptions } from '../logic/filter.js';
@@ -46,7 +47,7 @@ const FILTERS = [
 //                bleiben in der Ansicht; "Zurücksetzen" löst bei ihnen ein "change" aus.
 // Rückgabe:
 //   fill(entries)  – Knöpfe aus diesen Karten bauen (bisherige Auswahl bleibt, falls möglich)
-//   criteria()     – gewählte Werte, z. B. { setCode: ['ALP'], rarity: [], element: ['Fire', 'Water'], tagsByCard }
+//   criteria()     – gewählte Werte, z. B. { setCode: ['ALP'], rarity: [], element: ['Fire', 'Water'], tagsByCard, favoritesOnly }
 //   isActive()     – ist mindestens ein Filter gesetzt?
 //   reset()        – alle Filter leeren, ohne onChange aufzurufen (z. B. beim Öffnen eines anderen Decks)
 export function createCardFilters(container, onChange, { queryInput = null, extras = [] } = {}) {
@@ -95,6 +96,26 @@ export function createCardFilters(container, onChange, { queryInput = null, extr
     groups[i].hidden = options.length === 0;
   }
 
+  // Knopf "★ Nur Favoriten": ein einzelner Tipp-Knopf (an/aus), immer sichtbar
+  let favoritesOnly = false;
+  const favoriteChip = document.createElement('button');
+  favoriteChip.type = 'button';
+  favoriteChip.className = 'chip';
+  favoriteChip.textContent = '★ Nur Favoriten';
+  favoriteChip.setAttribute('aria-pressed', 'false');
+  favoriteChip.addEventListener('click', () => {
+    favoritesOnly = !favoritesOnly;
+    favoriteChip.setAttribute('aria-pressed', String(favoritesOnly));
+    updateToggle();
+    onChange();
+  });
+  const favoriteRow = document.createElement('div');
+  favoriteRow.className = 'chip-row';
+  favoriteRow.append(favoriteChip);
+  const favoriteGroup = document.createElement('div');
+  favoriteGroup.className = 'chip-group';
+  favoriteGroup.append(favoriteRow);
+
   // Zusätzliche Auswahllisten der Ansicht: nur die Anzeige auf dem Knopf aktualisieren
   for (const extra of extras) {
     extra.addEventListener('change', updateToggle);
@@ -117,7 +138,7 @@ export function createCardFilters(container, onChange, { queryInput = null, extr
   panel.className = 'filter-panel';
   panel.id = `${container.id || 'card'}-filter-panel`;
   panel.hidden = true;
-  panel.append(...groups, ...extras, resetButton);
+  panel.append(favoriteGroup, ...groups, ...extras, resetButton);
   container.replaceChildren(panel);
 
   // Knopf "Filter" neben dem Namensfeld (ohne Namensfeld: über dem Bereich)
@@ -141,7 +162,7 @@ export function createCardFilters(container, onChange, { queryInput = null, extr
 
   // Wie viele Knöpfe sind an (plus gesetzte Zusatzlisten wie die Herkunft)?
   function activeCount() {
-    return selected.reduce((sum, set) => sum + set.size, 0) +
+    return selected.reduce((sum, set) => sum + set.size, 0) + (favoritesOnly ? 1 : 0) +
       extras.filter((select) => select.value !== '').length;
   }
 
@@ -156,6 +177,8 @@ export function createCardFilters(container, onChange, { queryInput = null, extr
 
   function reset() {
     selected.forEach((set) => set.clear());
+    favoritesOnly = false;
+    favoriteChip.setAttribute('aria-pressed', 'false');
     chipRows.forEach((chips) => {
       chips.querySelectorAll('.chip').forEach((chip) => chip.setAttribute('aria-pressed', 'false'));
     });
@@ -185,6 +208,7 @@ export function createCardFilters(container, onChange, { queryInput = null, extr
       return {
         ...Object.fromEntries(FILTERS.map((filter, i) => [filter.key, [...selected[i]]])),
         tagsByCard: getTagMap(),   // das Suchfeld findet auch eigene Schlagworte
+        favoritesOnly,
       };
     },
     isActive() {

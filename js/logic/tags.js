@@ -12,6 +12,23 @@ import { compareText } from './sort.js';
 export const MAX_TAG_LENGTH = 30;
 export const MAX_TAGS_PER_CARD = 20;
 
+// Favoriten: Eine Karte ist Favorit, wenn sie das besondere Schlagwort "★" hat.
+// So laufen Online-Abgleich und Backup ohne neue Tabelle mit. Die Oberfläche zeigt "★"
+// nicht als normales Schlagwort, sondern als Stern-Knopf. Es zählt zu den 20 Schlagworten mit.
+export const FAVORITE_TAG = '★';
+
+// Ist die Karte mit diesen Schlagworten ein Favorit?
+export const isFavorite = (tags) => (tags ?? []).includes(FAVORITE_TAG);
+
+// Die Schlagworte ohne den Stern (für die Anzeige als "#removal")
+export const visibleTags = (tags) => (tags ?? []).filter((tag) => tag !== FAVORITE_TAG);
+
+// Schlagworte mit (on = true) oder ohne (on = false) Stern
+export function withFavorite(tags, on) {
+  const rest = visibleTags(tags);
+  return on ? [...rest, FAVORITE_TAG] : rest;
+}
+
 // Bringt ein Schlagwort in eine einheitliche Form: ohne Leerraum am Rand, Kleinbuchstaben,
 // mehrere Leerzeichen zu einem. Kommas sind nicht erlaubt (sie trennen in der Suche Wörter).
 // Liefert '' für ein leeres Schlagwort.
@@ -52,7 +69,7 @@ export function tagsByCard(rows) {
 export function tagSuggestions(tagMap) {
   const counts = new Map();
   for (const tags of tagMap.values()) {
-    for (const tag of tags) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+    for (const tag of visibleTags(tags)) counts.set(tag, (counts.get(tag) ?? 0) + 1);
   }
   return [...counts]
     .sort((a, b) => b[1] - a[1] || compareText(a[0], b[0]))

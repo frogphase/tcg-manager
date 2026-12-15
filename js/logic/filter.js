@@ -2,6 +2,7 @@
 // Kein Zugriff auf Anzeige oder Speicher: Daten rein, Ergebnis raus.
 
 import { compareText, sortByName, sortRarities, sortPrintings, sortFinishes } from './sort.js';
+import { isFavorite } from './tags.js';
 
 // Macht Text vergleichbar: Kleinbuchstaben, Akzente entfernt ("Brocéliande" → "broceliande", "Maelström" → "maelstrom").
 // normalize('NFD') zerlegt z. B. "é" in "e" + Akzentzeichen, die Regex entfernt die Akzentzeichen.
@@ -92,7 +93,7 @@ export function getFilterOptions(entries) {
 }
 
 // Filtert die Einträge. Leere Kriterien ('' oder undefined) bedeuten "alle".
-//   criteria = { query, search, text, setCode, rarity, element, category, type, tagsByCard }
+//   criteria = { query, search, text, setCode, rarity, element, category, type, tagsByCard, favoritesOnly }
 //   setCode, rarity, element, category, type: ein Wert oder eine Liste von Werten.
 //            Bei einer Liste reicht es, wenn einer davon passt (z. B. Fire oder Water).
 //   query  = Teil des Kartennamens
@@ -102,6 +103,7 @@ export function getFilterOptions(entries) {
 //           vorkommen, egal in welcher Reihenfolge (z. B. "minion submerge" oder "submerge, water").
 //           Gesucht wird auch in den eigenen Schlagworten der Karte.
 //   tagsByCard = Map card_id → eigene Schlagworte (optional)
+//   favoritesOnly = true → nur Karten mit Stern (Schlagwort FAVORITE_TAG, braucht tagsByCard)
 export function filterEntries(entries, criteria) {
   const query = normalizeText(criteria.query ?? '');
   const words = splitSearchWords(criteria.text);
@@ -112,6 +114,7 @@ export function filterEntries(entries, criteria) {
   const elements = toList(criteria.element);
   const categories = toList(criteria.category);
   const types = toList(criteria.type);
+  const favoritesOnly = criteria.favoritesOnly === true;
   // Kartentext plus eigene Schlagworte, in die bei der Suche geschaut wird
   const textOf = (entry) => {
     const tags = tagsByCard?.get(entry.card.id);
@@ -127,7 +130,8 @@ export function filterEntries(entries, criteria) {
     (rarities.length === 0 || rarities.includes(entry.card.rarity)) &&
     (elements.length === 0 || elements.some((element) => entry.card.elements.includes(element))) &&
     (categories.length === 0 || categories.includes(entry.card.category)) &&
-    (types.length === 0 || types.includes(entry.card.type))
+    (types.length === 0 || types.includes(entry.card.type)) &&
+    (!favoritesOnly || isFavorite(tagsByCard?.get(entry.card.id)))
   );
 }
 

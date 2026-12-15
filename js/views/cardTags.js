@@ -9,7 +9,9 @@
 //                                    wenn die Änderung aus dem Bearbeiten-Baustein kam
 
 import { getCardTags, setCardTags } from '../storage.js';
-import { tagsByCard, tagSuggestions, normalizeTag, MAX_TAG_LENGTH } from '../logic/tags.js';
+import {
+  tagsByCard, tagSuggestions, normalizeTag, MAX_TAG_LENGTH, isFavorite, visibleTags, withFavorite,
+} from '../logic/tags.js';
 import { make } from './cardList.js';
 
 let tagMap = new Map();   // card_id → ["removal", …]
@@ -66,15 +68,24 @@ function updateSuggestionList() {
 
 // ===== Anzeige im Kartenkopf =====
 
-// Text für die Zeile im Kartenkopf: "#removal #early" (leer, wenn keine Schlagworte)
-export const tagLineText = (tags) => tags.map((tag) => `#${tag}`).join(' ');
+// Text für die Zeile im Kartenkopf: "#removal #early" (leer, wenn keine Schlagworte).
+// Der Favoriten-Stern steht nicht hier, sondern neben dem Kartennamen.
+export const tagLineText = (tags) => visibleTags(tags).map((tag) => `#${tag}`).join(' ');
 
 // ===== Bearbeiten in der aufgeklappten Karte =====
 
-// Baut den Bereich "Schlagworte" für eine Karte.
+// Baut den Bereich "Favorit und Schlagworte" für eine Karte.
 //   onSaved(tags) wird nach jedem erfolgreichen Speichern aufgerufen (z. B. Kartenkopf aktualisieren)
 export function renderTagEditor(cardId, onSaved) {
   const box = make('div', 'tag-editor');
+
+  // Stern-Knopf: Favorit an/aus. Gespeichert als besonderes Schlagwort (siehe logic/tags.js).
+  // aria-pressed sagt Screenreadern, ob der Knopf "an" ist.
+  const favoriteButton = make('button', 'favorite-toggle');
+  favoriteButton.type = 'button';
+  favoriteButton.addEventListener('click', () =>
+    save(withFavorite(getTagsOf(cardId), !isFavorite(getTagsOf(cardId)))));
+
   const title = make('div', 'tag-title', 'Schlagworte');
   const list = make('ul', 'tag-list');
   const errorEl = make('p', 'error');
@@ -114,7 +125,10 @@ export function renderTagEditor(cardId, onSaved) {
 
   // Ein Kästchen pro Schlagwort, mit × zum Entfernen
   function showTags() {
-    const tags = getTagsOf(cardId);
+    const favorite = isFavorite(getTagsOf(cardId));
+    favoriteButton.textContent = favorite ? '★ Favorit' : '☆ Als Favorit markieren';
+    favoriteButton.setAttribute('aria-pressed', String(favorite));
+    const tags = visibleTags(getTagsOf(cardId));
     list.hidden = tags.length === 0;
     list.replaceChildren(...tags.map((tag) => {
       const chip = make('li', 'tag-chip');
@@ -138,6 +152,6 @@ export function renderTagEditor(cardId, onSaved) {
   });
 
   showTags();
-  box.append(title, list, form, errorEl);
+  box.append(favoriteButton, title, list, form, errorEl);
   return box;
 }

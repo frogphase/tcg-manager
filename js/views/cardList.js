@@ -7,6 +7,7 @@ import { imageUrl } from '../cardImages.js';
 import { officialCardUrl } from '../cardLinks.js';
 import { openImageViewer } from './imageViewer.js';
 import { getTagsOf, tagLineText, renderTagEditor } from './cardTags.js';
+import { isFavorite } from '../logic/tags.js';
 
 // Schutz vor versehentlichem Tippen: −/+ sind gesperrt, bis man bei einer Karte
 // „Anzahl ändern“ antippt. Entsperrt bleibt nur diese eine Karte, bis sie zugeklappt wird.
@@ -141,17 +142,23 @@ export function renderCardItem(entry, options) {
   const nameRow = make('div', 'card-name-row');
   const badge = make('span', 'owned-badge');
   updateOwnedBadge(badge, countOwned(printings, options.quantities));
-  nameRow.append(make('span', 'card-name', card.name), badge);
+  // Name mit Stern davor, wenn die Karte ein Favorit ist
+  const nameEl = make('span', 'card-name');
+  const star = make('span', 'favorite-mark', '★ ');
+  star.setAttribute('aria-label', 'Favorit');
+  nameEl.append(star, card.name);
+  nameRow.append(nameEl, badge);
 
   const details = make('div', 'card-details', cardDetailsText(card));
 
   const setLine = make('div', 'card-sets', sets.map((set) => set.name).join(', '));
 
-  // Eigene Schlagworte, z. B. "#removal #early" (unsichtbar, wenn keine)
+  // Eigene Schlagworte, z. B. "#removal #early" (unsichtbar, wenn keine), und der Stern
   const tagLine = make('div', 'card-tags');
   const showTagLine = (tags) => {
     tagLine.textContent = tagLineText(tags);
-    tagLine.hidden = tags.length === 0;
+    tagLine.hidden = tagLine.textContent === '';
+    star.hidden = !isFavorite(tags);
   };
   showTagLine(getTagsOf(card.id));
 

@@ -12,6 +12,7 @@ Eine kleine Web-App (PWA) zum Verwalten der eigenen Kartensammlung für das Samm
 - Kartendaten von der offiziellen API laden
 - Karten suchen und filtern (Name, Set, Typ, Seltenheit, Element, Kartentext wie „submerge“), in der Suche und in der eigenen Sammlung
 - Eigene Schlagworte pro Karte, z. B. „removal“, und Suche danach
+- Favoriten: Karten mit einem Stern markieren (auch fehlende) und danach filtern
 - Eigene Sammlung pflegen: Anzahl pro Druck (Set, Finish, Variante) mit +/−
 - Schnellerfassung: Set, Finish und Herkunft einmal wählen, dann nur noch Namen tippen (z. B. „3 pathf“ für 3 Stück)
 - Herkunft der Karten: Quellen wie „Booster-Display vom 2.12.“ oder „Tausch mit Max“ anlegen, Karten zuordnen und die Sammlung danach filtern

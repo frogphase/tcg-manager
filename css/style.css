@@ -454,6 +454,11 @@ main {
   font-weight: 600;
 }
 
+/* Favoriten-Stern vor dem Kartennamen */
+.favorite-mark {
+  color: var(--accent);
+}
+
 /* Besitz-Anzahl als kleines Abzeichen rechts neben dem Namen */
 .owned-badge {
   min-width: 28px;
@@ -577,6 +582,24 @@ main {
   flex-direction: column;
   gap: 8px;
   padding: 8px 0;
+}
+
+.favorite-toggle {
+  align-self: flex-start;
+  min-height: var(--touch);
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.favorite-toggle[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .tag-title {
