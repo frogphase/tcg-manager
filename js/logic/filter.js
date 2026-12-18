@@ -1,7 +1,7 @@
 // filter.js – reine Funktionen für die Kartensuche.
 // Kein Zugriff auf Anzeige oder Speicher: Daten rein, Ergebnis raus.
 
-import { compareText, sortByName, sortRarities, sortPrintings, sortFinishes } from './sort.js';
+import { compareText, sortByName, sortRarities, sortPrintings, sortFinishes, sortEntries } from './sort.js';
 import { isFavorite } from './tags.js';
 
 // Macht Text vergleichbar: Kleinbuchstaben, Akzente entfernt ("Brocéliande" → "broceliande", "Maelström" → "maelstrom").
@@ -148,19 +148,21 @@ function splitSearchWords(text) {
 
 // Wie filterEntries, aber für das gemeinsame Suchfeld (criteria.search):
 // Karten, deren NAME alle Suchwörter enthält, kommen zuerst. Danach die Karten, die nur
-// über Kartentext oder Schlagworte gefunden wurden. Innerhalb beider Gruppen bleibt die
-// bisherige Reihenfolge (nach Name).
+// über Kartentext oder Schlagworte gefunden wurden. Innerhalb beider Gruppen wird nach
+// criteria.sort sortiert ({ key, priceOf, ownedOf }, siehe sortEntries in sort.js),
+// ohne Angabe bleibt die bisherige Reihenfolge (nach Name).
 // Rückgabe: { results, nameCount } – nameCount = wie viele der results über den Namen passen.
 // Ohne Suchwörter ist nameCount = results.length (keine Trennung nötig).
 export function searchEntries(entries, criteria) {
+  const sort = (list) => (criteria.sort ? sortEntries(list, criteria.sort.key, criteria.sort) : list);
   const results = filterEntries(entries, criteria);
   const words = splitSearchWords(criteria.search);
-  if (words.length === 0) return { results, nameCount: results.length };
+  if (words.length === 0) return { results: sort(results), nameCount: results.length };
 
   const byName = [];
   const byText = [];
   for (const entry of results) {
     (words.every((word) => entry.searchName.includes(word)) ? byName : byText).push(entry);
   }
-  return { results: [...byName, ...byText], nameCount: byName.length };
+  return { results: [...sort(byName), ...sort(byText)], nameCount: byName.length };
 }

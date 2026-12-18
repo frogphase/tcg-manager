@@ -395,6 +395,7 @@ export function initCollectionView() {
   filters = createCardFilters(el('collection-filters'), onFilterChange, {
     queryInput: el('collection-query'),
     extras: [el('collection-source-filter')],   // Herkunft: nur in der Sammlung
+    ownedOf: (entry) => countOwned(entry.printings, quantities),   // Sortieren nach Anzahl
   });
 
   el('collection-source-filter').addEventListener('change', () => {

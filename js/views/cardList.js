@@ -9,7 +9,7 @@ import { openImageViewer } from './imageViewer.js';
 import { getTagsOf, tagLineText, renderTagEditor } from './cardTags.js';
 import { isFavorite } from '../logic/tags.js';
 import { getPriceOf, priceDateText } from './cardPrices.js';
-import { formatEuro } from '../logic/prices.js';
+import { formatEuro, cheapestCardPrices } from '../logic/prices.js';
 
 // Schutz vor versehentlichem Tippen: −/+ sind gesperrt, bis man bei einer Karte
 // „Anzahl ändern“ antippt. Entsperrt bleibt nur diese eine Karte, bis sie zugeklappt wird.
@@ -154,6 +154,9 @@ export function renderCardItem(entry, options) {
   const details = make('div', 'card-details', cardDetailsText(card));
 
   const setLine = make('div', 'card-sets', sets.map((set) => set.name).join(', '));
+  // Preis der Karte (günstigster Standard-Druck), wenn Preise geladen sind: "ab 0,25 €"
+  const cardPrice = cheapestCardPrices(printings, getPriceOf).get(card.id);
+  if (cardPrice !== undefined) setLine.append(make('span', 'card-price', ` · ab ${formatEuro(cardPrice)}`));
 
   // Eigene Schlagworte, z. B. "#removal #early" (unsichtbar, wenn keine), und der Stern
   const tagLine = make('div', 'card-tags');

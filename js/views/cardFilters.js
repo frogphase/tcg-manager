@@ -13,7 +13,9 @@
 import { getFilterOptions } from '../logic/filter.js';
 import { elementLabel } from './cardList.js';
 import { loadCardTags, getTagMap } from './cardTags.js';
-import { loadPrices } from './cardPrices.js';
+import { loadPrices, getPriceOf } from './cardPrices.js';
+import { SORT_KEYS, SORT_LABELS } from '../logic/sort.js';
+import { cheapestCardPrices } from '../logic/prices.js';
 
 // Ein Eintrag pro Filter:
 //   key     = Name des Kriteriums für filterEntries() (Wert: Liste der gewählten Werte)
@@ -51,7 +53,10 @@ const FILTERS = [
 //   criteria()     – gewählte Werte, z. B. { setCode: ['ALP'], rarity: [], element: ['Fire', 'Water'], tagsByCard, favoritesOnly }
 //   isActive()     – ist mindestens ein Filter gesetzt?
 //   reset()        – alle Filter leeren, ohne onChange aufzurufen (z. B. beim Öffnen eines anderen Decks)
-export function createCardFilters(container, onChange, { queryInput = null, extras = [] } = {}) {
+// Im Bereich steht außerdem die Auswahl "Sortieren" (siehe sortEntries in logic/sort.js).
+// Sie zählt nicht als Filter und bleibt beim Zurücksetzen erhalten. ownedOf = (entry) → Anzahl im
+// Besitz; nur wenn die Ansicht sie mitgibt (Sammlung), gibt es "Anzahl, meiste zuerst".
+export function createCardFilters(container, onChange, { queryInput = null, extras = [], ownedOf = null } = {}) {
   container.classList.add('card-filters');
 
   // Pro Filter: Überschrift und eine Reihe Knöpfe. selected[i] = gewählte Werte des Filters i
@@ -122,6 +127,27 @@ export function createCardFilters(container, onChange, { queryInput = null, extr
     extra.addEventListener('change', updateToggle);
   }
 
+  // Auswahl "Sortieren"
+  const sortSelect = document.createElement('select');
+  sortSelect.className = 'sort-select';
+  for (const key of SORT_KEYS) {
+    if (key === 'owned' && !ownedOf) continue;
+    const option = document.createElement('option');
+    option.value = key;
+    option.textContent = SORT_LABELS[key];
+    sortSelect.append(option);
+  }
+  sortSelect.addEventListener('change', () => {
+    updateToggle();
+    onChange();
+  });
+  const sortLabel = document.createElement('label');
+  sortLabel.className = 'field sort-field';
+  sortLabel.append('Sortieren', sortSelect);
+
+  // Preis einer Karte zum Sortieren: ihr günstigster Standard-Druck (wie beim Deckwert)
+  const priceOf = (entry) => cheapestCardPrices(entry.printings, getPriceOf).get(entry.card.id) ?? null;
+
   const resetButton = document.createElement('button');
   resetButton.type = 'button';
   resetButton.className = 'filter-reset';
@@ -139,7 +165,7 @@ export function createCardFilters(container, onChange, { queryInput = null, extr
   panel.className = 'filter-panel';
   panel.id = `${container.id || 'card'}-filter-panel`;
   panel.hidden = true;
-  panel.append(favoriteGroup, ...groups, ...extras, resetButton);
+  panel.append(sortLabel, favoriteGroup, ...groups, ...extras, resetButton);
   container.replaceChildren(panel);
 
   // Knopf "Filter" neben dem Namensfeld (ohne Namensfeld: über dem Bereich)
@@ -170,8 +196,11 @@ export function createCardFilters(container, onChange, { queryInput = null, extr
   // Beschriftung des Knopfs: "Filter", "Filter (2)"; Pfeil zeigt auf- oder zugeklappt
   function updateToggle() {
     const count = activeCount();
-    toggle.textContent = `${count > 0 ? `Filter (${count})` : 'Filter'} ${panel.hidden ? '▾' : '▴'}`;
-    toggle.classList.toggle('has-active', count > 0);
+    // Andere Sortierung als "Name": kleiner Pfeil ⇅ auf dem Knopf, damit man es nicht vergisst
+    const sorted = sortSelect.value !== 'name';
+    toggle.textContent = `${count > 0 ? `Filter (${count})` : 'Filter'}${sorted ? ' ⇅' : ''} ${panel.hidden ? '▾' : '▴'}`;
+    toggle.title = sorted ? `Sortiert: ${SORT_LABELS[sortSelect.value]}` : '';
+    toggle.classList.toggle('has-active', count > 0 || sorted);
     toggle.setAttribute('aria-expanded', String(!panel.hidden));
     resetButton.hidden = count === 0;
   }
@@ -215,6 +244,7 @@ export function createCardFilters(container, onChange, { queryInput = null, extr
         ...Object.fromEntries(FILTERS.map((filter, i) => [filter.key, [...selected[i]]])),
         tagsByCard: getTagMap(),   // das Suchfeld findet auch eigene Schlagworte
         favoritesOnly,
+        sort: { key: sortSelect.value, priceOf, ownedOf: ownedOf ?? (() => 0) },
       };
     },
     isActive() {

@@ -535,6 +535,11 @@ main {
   font-variant-numeric: tabular-nums;
 }
 
+.card-price {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .price-note {
   margin: 0.25rem 0 0;
   color: var(--text-muted);
