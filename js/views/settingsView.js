@@ -1,7 +1,7 @@
 // settingsView.js – Darstellung der Ansicht "Einstellungen".
 // Holt Daten nur über storage.js, weiß also nicht, wo sie liegen.
 
-import { countCardData, getMeta, setMeta, requestPersistentStorage } from '../storage.js';
+import { countCardData, getMeta, setMeta, requestPersistentStorage, updatePrices, getPrices } from '../storage.js';
 import { importCardData } from '../cardImport.js';
 import { exportBackup, prepareImport, applyImport } from '../backup.js';
 import { showMessage, lockButton } from './ui.js';
@@ -41,6 +41,53 @@ export async function refreshCardDataStatus() {
     console.error('Kartendaten-Status konnte nicht gelesen werden:', error);
     statusEl.classList.add('error');
     statusEl.textContent = `Fehler beim Lesen der Datenbank: ${error.message}`;
+  }
+}
+
+// ===== Kartenpreise =====
+
+// Nur das Datum, z. B. "18.12.2026"
+const formatDay = (iso) => new Date(iso).toLocaleDateString('de-DE');
+
+// Zeigt an, für wie viele Drucke Preise gespeichert sind und von wann sie stammen.
+async function refreshPriceStatus() {
+  const statusEl = el('price-status');
+  statusEl.classList.remove('error');
+  try {
+    const prices = await getPrices();
+    if (!prices) {
+      statusEl.textContent = 'Noch keine Preise geladen.';
+      el('price-button').textContent = 'Preise laden';
+      return;
+    }
+    const dateText = prices.date ? `Stand bei Cardmarket: ${formatDay(prices.date)}` : 'Stand unbekannt';
+    statusEl.textContent = `Preise für ${formatNumber(prices.byPrinting.size)} Drucke. ${dateText}.`;
+    el('price-button').textContent = 'Preise aktualisieren';
+  } catch (error) {
+    console.error('Preis-Status konnte nicht gelesen werden:', error);
+    statusEl.classList.add('error');
+    statusEl.textContent = `Fehler beim Lesen der Datenbank: ${error.message}`;
+  }
+}
+
+// Klick auf "Preise laden": Preise holen, zuordnen, speichern und das Ergebnis anzeigen.
+async function handlePriceClick() {
+  const messageEl = el('price-message');
+  const unlock = lockButton(el('price-button'), 'Lade Preise …');
+  showMessage(messageEl, '');
+  try {
+    const result = await updatePrices();
+    showMessage(messageEl, `Fertig: Preise für ${formatNumber(result.matched)} von ` +
+      `${formatNumber(result.total)} Drucken. Für die übrigen hat Cardmarket gerade keinen Preis ` +
+      'oder führt sie nicht einzeln.', 'success');
+    // Signal an andere Ansichten: Preise haben sich geändert
+    window.dispatchEvent(new CustomEvent('prices-changed'));
+  } catch (error) {
+    console.error('Preise konnten nicht geladen werden:', error);
+    showMessage(messageEl, `${error.message} Deine bisherigen Preise sind unverändert.`, 'error');
+  } finally {
+    unlock();
+    refreshPriceStatus();
   }
 }
 
@@ -310,6 +357,7 @@ async function initListThumbsToggle() {
 export function initSettingsView(serviceWorkerReady) {
   el('image-credit').textContent = IMAGE_CREDIT;
   el('import-button').addEventListener('click', handleCardImportClick);
+  el('price-button').addEventListener('click', handlePriceClick);
   el('export-button').addEventListener('click', handleExportClick);
   // Der sichtbare Button öffnet das unsichtbare Datei-Feld
   el('import-backup-button').addEventListener('click', () => el('import-file').click());
@@ -317,6 +365,7 @@ export function initSettingsView(serviceWorkerReady) {
 
   initListThumbsToggle();
   refreshCardDataStatus();
+  refreshPriceStatus();
   showLastExport();
   showStorageStatus();
   showOfflineStatus(serviceWorkerReady);

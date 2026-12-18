@@ -87,6 +87,43 @@ export async function checkServer() {
   }
 }
 
+// ===== Kartenpreise =====
+
+// Holt die Sorcery-Preise von Cardmarket über unsere Edge Function "cardmarket-prices"
+// (supabase/functions/cardmarket-prices). Cardmarket erlaubt Browsern keinen direkten Abruf,
+// darum der Umweg über den Supabase-Server. Braucht keine Anmeldung.
+// Liefert { createdAt, products, prices } (Format siehe js/logic/prices.js).
+const PRICES_URL = `${SUPABASE_URL}/functions/v1/cardmarket-prices`;
+const PRICES_TIMEOUT_MS = 30000;
+
+export async function fetchCardmarketPrices() {
+  let response;
+  try {
+    response = await fetch(PRICES_URL, { signal: AbortSignal.timeout(PRICES_TIMEOUT_MS) });
+  } catch (error) {
+    if (error.name === 'TimeoutError') {
+      throw new Error('Der Preis-Server antwortet nicht (Zeitüberschreitung).', { cause: error });
+    }
+    throw new Error('Der Preis-Server ist nicht erreichbar. Besteht eine Internetverbindung?', { cause: error });
+  }
+  if (response.status === 404) {
+    // Die Edge Function ist (noch) nicht im Supabase-Dashboard angelegt
+    throw new Error('Die Preis-Funktion ist auf dem Server nicht eingerichtet.');
+  }
+  if (response.status === 401) {
+    // "Enforce JWT verification" ist in der Edge Function noch eingeschaltet
+    throw new Error('Der Preis-Server verlangt eine Anmeldung. Ist „Verify JWT“ in der Funktion ausgeschaltet?');
+  }
+  if (!response.ok) {
+    throw new Error(`Der Preis-Server meldet einen Fehler (HTTP ${response.status}).`);
+  }
+  try {
+    return await response.json();
+  } catch (error) {
+    throw new Error('Die Antwort des Preis-Servers ist kein gültiges JSON.', { cause: error });
+  }
+}
+
 // ===== Profile =====
 
 // Alle Profile: [{ id, display_name }]

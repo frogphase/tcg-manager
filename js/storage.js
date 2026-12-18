@@ -21,6 +21,7 @@ import { normalizeDeckCards, MAX_DECK_NAME_LENGTH, MAX_DECK_NOTE_LENGTH } from '
 import { cleanSourceFields, planQuantityChange, planAssignUnknown, planMoveToUnknown } from './logic/sources.js';
 import { cleanTags } from './logic/tags.js';
 import { cleanDiaryFields, makeDeckSnapshot, planSourceEntries, sourceMirror } from './logic/diary.js';
+import { matchPrices } from './logic/prices.js';
 
 const DB_NAME = 'sorcery-manager';
 // Bei jeder Änderung am Aufbau der Datenbank (neuer Store, neuer Index) wird die Version erhöht
@@ -931,6 +932,39 @@ export async function deleteDiaryEntry(entryId) {
     tx.done.catch(() => {});
     throw error;
   }
+}
+
+// ===== Kartenpreise =====
+// Die Preise liegen als ein einziger Eintrag "prices" im Store "meta" (gut 3000 Drucke, wenige
+// hundert KB). So braucht es keinen eigenen Store und kein Datenbank-Upgrade.
+// Aufbau: { date: Stand bei Cardmarket (ISO-Text), fetchedAt, byPrinting: { printing_id: { trend, low, avg30 } } }
+// Die Preise sind pro Gerät und nicht Teil von Backup oder Abgleich: Man lädt sie einfach neu.
+
+// Lädt die aktuellen Preise von Cardmarket, ordnet sie den Drucken zu und speichert sie.
+// Bei einem Fehler bleiben die bisherigen Preise unverändert.
+// Liefert { matched, total, date }.
+export async function updatePrices() {
+  if (navigator.onLine === false) throw new Error('Keine Internetverbindung.');
+  const [cards, printings] = await Promise.all([getAllCards(), getAllPrintings()]);
+  if (printings.length === 0) throw new Error('Bitte zuerst die Kartendaten laden.');
+
+  const data = await remote.fetchCardmarketPrices();
+  const { prices, matched, total } = matchPrices(data, cards, printings);
+  if (matched === 0) throw new Error('Keinem Druck konnte ein Preis zugeordnet werden.');
+
+  const date = typeof data.createdAt === 'string' && !Number.isNaN(Date.parse(data.createdAt))
+    ? new Date(data.createdAt).toISOString()
+    : null;
+  await setMeta('prices', { date, fetchedAt: new Date().toISOString(), byPrinting: Object.fromEntries(prices) });
+  return { matched, total, date };
+}
+
+// Die gespeicherten Preise: { date, fetchedAt, byPrinting: Map printing_id → { trend, low, avg30 } }
+// oder null, wenn noch nie Preise geladen wurden.
+export async function getPrices() {
+  const stored = await getMeta('prices');
+  if (!stored?.byPrinting) return null;
+  return { date: stored.date ?? null, fetchedAt: stored.fetchedAt ?? null, byPrinting: new Map(Object.entries(stored.byPrinting)) };
 }
 
 // ===== Verwaltungsinfos =====
