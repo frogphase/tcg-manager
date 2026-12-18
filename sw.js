@@ -55,6 +55,7 @@ const APP_FILES = [
   './js/logic/sources.js',
   './js/logic/tags.js',
   './js/logic/diary.js',
+  './js/logic/prices.js',
   './js/views/cardList.js',
   './js/views/cardFilters.js',
   './js/views/cardTags.js',
