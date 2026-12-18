@@ -137,3 +137,8 @@ export function matchPrices(data, cards, printings) {
 export function displayPrice(price) {
   return price?.trend ?? price?.avg30 ?? price?.low ?? null;
 }
+
+// 6 → "6,00 €"
+export function formatEuro(value) {
+  return value.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+}

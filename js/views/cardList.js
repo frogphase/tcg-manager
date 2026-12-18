@@ -8,6 +8,8 @@ import { officialCardUrl } from '../cardLinks.js';
 import { openImageViewer } from './imageViewer.js';
 import { getTagsOf, tagLineText, renderTagEditor } from './cardTags.js';
 import { isFavorite } from '../logic/tags.js';
+import { getPriceOf, priceDateText } from './cardPrices.js';
+import { formatEuro } from '../logic/prices.js';
 
 // Schutz vor versehentlichem Tippen: −/+ sind gesperrt, bis man bei einer Karte
 // „Anzahl ändern“ antippt. Entsperrt bleibt nur diese eine Karte, bis sie zugeklappt wird.
@@ -225,6 +227,7 @@ function renderPrintings(entry, badge, {
   const errorEl = make('p', 'error');
   errorEl.setAttribute('role', 'alert');
 
+  let hasPrice = false;   // hat mindestens ein Druck einen Preis? → Quellenhinweis darunter
   for (const printing of entry.printings) {
     const row = make('li', 'printing-row');
 
@@ -234,6 +237,12 @@ function renderPrintings(entry, badge, {
       make('div', 'printing-title', label),
       make('div', 'printing-sub', printingSubText(printing))
     );
+    // Preis (Cardmarket-Trend), nur wenn es einen gibt
+    const price = getPriceOf(printing.id);
+    if (price !== null) {
+      info.append(make('div', 'printing-price', formatEuro(price)));
+      hasPrice = true;
+    }
 
     const minus = make('button', 'qty-button', '−');
     const qty = make('span', 'qty');
@@ -308,6 +317,10 @@ function renderPrintings(entry, badge, {
   }
 
   container.append(list);
+  if (hasPrice) {
+    const date = priceDateText();
+    container.append(make('p', 'price-note', `Preise: Cardmarket-Trend${date ? `, Stand ${date}` : ''}`));
+  }
   if (editable) {
     // Gesperrt: Die Anzahlen sind zu sehen, −/+ blendet CSS aus (Klasse qty-locked)
     const locked = unlockedCardId !== entry.card.id;

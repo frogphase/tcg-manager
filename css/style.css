@@ -529,6 +529,18 @@ main {
   font-size: 0.8rem;
 }
 
+/* Preis eines Drucks (Cardmarket-Trend) und der Quellenhinweis unter der Liste */
+.printing-price {
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.price-note {
+  margin: 0.25rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
 .qty-controls {
   display: flex;
   align-items: center;

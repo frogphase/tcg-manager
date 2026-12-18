@@ -59,6 +59,7 @@ const APP_FILES = [
   './js/views/cardList.js',
   './js/views/cardFilters.js',
   './js/views/cardTags.js',
+  './js/views/cardPrices.js',
   './js/views/searchView.js',
   './js/views/quickAddView.js',
   './js/views/collectionView.js',

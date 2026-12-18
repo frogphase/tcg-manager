@@ -13,6 +13,7 @@
 import { getFilterOptions } from '../logic/filter.js';
 import { elementLabel } from './cardList.js';
 import { loadCardTags, getTagMap } from './cardTags.js';
+import { loadPrices } from './cardPrices.js';
 
 // Ein Eintrag pro Filter:
 //   key     = Name des Kriteriums für filterEntries() (Wert: Liste der gewählten Werte)
@@ -197,6 +198,11 @@ export function createCardFilters(container, onChange, { queryInput = null, extr
     if (event.detail?.source === 'editor' && (queryInput?.value ?? '').trim() === '') return;
     onChange();
   });
+
+  // Kartenpreise laden (einmal für alle Ansichten); sind sie da oder neu, Liste neu zeichnen,
+  // damit die aufgeklappte Karte die Preise zeigt.
+  loadPrices();
+  window.addEventListener('prices-updated', () => onChange());
 
   return {
     fill(entries) {
