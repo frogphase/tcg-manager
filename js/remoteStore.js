@@ -93,7 +93,9 @@ export async function checkServer() {
 // (supabase/functions/cardmarket-prices). Cardmarket erlaubt Browsern keinen direkten Abruf,
 // darum der Umweg über den Supabase-Server. Braucht keine Anmeldung.
 // Liefert { createdAt, products, prices } (Format siehe js/logic/prices.js).
-const PRICES_URL = `${SUPABASE_URL}/functions/v1/cardmarket-prices`;
+// Im Dashboard heißt die Funktion "smooth-worker" (vom Editor vorgeschlagen; die Adresse ändert sich
+// beim Umbenennen nicht). Der Code liegt trotzdem in supabase/functions/cardmarket-prices/.
+const PRICES_URL = `${SUPABASE_URL}/functions/v1/smooth-worker`;
 const PRICES_TIMEOUT_MS = 30000;
 
 export async function fetchCardmarketPrices() {

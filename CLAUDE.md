@@ -125,7 +125,7 @@ Die App muss weiterhin ohne Anmeldung und ohne Internet voll nutzbar bleiben.
 - Konten lege ich selbst im Supabase-Dashboard an. Es gibt keine Registrierung in der App und keine Mails.
 - Alle angemeldeten Nutzer dürfen Profile, Sammlungen, Decks, Quellen, Schlagworte und Tagebücher aller anderen lesen („Freunde“), ändern darf jeder nur seine eigenen Daten.
 - Die Tabellen und Zugriffsregeln stehen als SQL in `supabase/` und werden einmalig im SQL Editor von Supabase ausgeführt, in der Reihenfolge der Dateinamen (`schema.sql`, dann `002_decks.sql`, dann `003_sources.sql`, dann `004_card_tags.sql`, dann `005_diary.sql`, dann `006_diary_kind.sql`, dann `007_diary_price.sql`). Neue Änderungen kommen als weitere nummerierte Datei dazu (`008_….sql`). Diese Dateien gehören nicht zur App und stehen nicht in `sw.js`.
-- Edge Functions liegen in `supabase/functions/<name>/index.ts` und werden im Dashboard (Edge Functions → Via Editor) per Kopieren angelegt, mit „Verify JWT“ aus (der Publishable key ist kein JWT). Bisher: `cardmarket-prices`.
+- Edge Functions liegen in `supabase/functions/<name>/index.ts` und werden im Dashboard (Edge Functions → Via Editor) per Kopieren angelegt, mit „Verify JWT“ aus (der Publishable key ist kein JWT). Bisher: `cardmarket-prices` (Adresse im Dashboard: `smooth-worker`, steht in `remoteStore.js`).
 - Die Grenzen (z. B. maximale Länge von Namen und Notizen, Anzahl der Einträge) stehen sowohl in der Datenbank als auch in der App. Wer sie ändert, ändert beide Stellen.
 
 ## Ordnerstruktur
