@@ -92,6 +92,7 @@ Die App muss weiterhin ohne Anmeldung und ohne Internet voll nutzbar bleiben.
 - [x] Link „Auf Curiosa ansehen (FAQ)“ in der aufgeklappten Karte (offizielle Kartenseite, nur verlinkt, keine Texte übernommen)
 - [x] Deck-Statistik: Reiter „Statistik“ im Deck (auch aufklappbar bei Decks von Freunden): Kostenkurve des Spellbooks mit Durchschnitt, pro Element benötigte Schwellen der Spells und gelieferte Symbole der Sites (Warnung, wenn keine Site ein gebrauchtes Element liefert), Verteilung der Kartentypen (`logic/deckStats.js`, Darstellung in `deckParts.js`)
 - [x] Tagebuch (Reiter „Tagebuch“ unten, wie ein Film-Tagebuch): Schnell-Eintrag mit Datum, Titel und optionalem Typ (farbiges Etikett in der Liste). Antippen öffnet eine Leseansicht (`#tagebuch/<id>`), „Bearbeiten“ das Formular (`#tagebuch/<id>/bearbeiten`) mit aufklappbaren optionale Bausteine (Ort/Event, Deck mit eingefrorenem Stand und „seitdem geändert“, Matches S/N/U, Platzierung, „Karten aus diesem Eintrag“ = Herkunft mit Art und Set, Notiz). Die Übersicht zeigt die Karten aus diesem Eintrag; „Karten erfassen“ öffnet die Schnellerfassung mit dieser Herkunft. Freunde sehen das Tagebuch nur lesend (`logic/diary.js`, `views/diaryView.js`, `views/diaryParts.js`)
+- [x] Kartenpreise (Cardmarket, Euro): Knopf „Preise laden“ in den Optionen holt über die Edge Function `cardmarket-prices` (`supabase/functions/`) den täglichen Sorcery-Preisführer von Cardmarket (Spiel-Nummer 25; Cardmarket erlaubt Browsern keinen direkten Abruf, kein CORS). `logic/prices.js` ordnet über Set (automatisch aus den Namen erkannt) + Kartenname zu, Foil bekommt den Foil-Preis, Rainbow keinen. Gespeichert pro Gerät als `meta`-Eintrag `prices` (nicht im Backup, nicht im Abgleich). Angezeigt: Trend pro Druck in der aufgeklappten Karte, Wert der Sammlung, Deckwert und Kosten der fehlenden Karten (je Karte der günstigste Standard-Druck). Zwischenspeicher für die Oberfläche: `views/cardPrices.js`
 - [ ] Tagebuch später: Versionsverlauf pro Deck (alle Stände aus dem Tagebuch), Siegquote pro Deck, Fotos
 - [ ] Wunschliste
 - [ ] Tauschliste (Vorbereitung für Phase 2)
@@ -124,6 +125,7 @@ Die App muss weiterhin ohne Anmeldung und ohne Internet voll nutzbar bleiben.
 - Konten lege ich selbst im Supabase-Dashboard an. Es gibt keine Registrierung in der App und keine Mails.
 - Alle angemeldeten Nutzer dürfen Profile, Sammlungen, Decks, Quellen, Schlagworte und Tagebücher aller anderen lesen („Freunde“), ändern darf jeder nur seine eigenen Daten.
 - Die Tabellen und Zugriffsregeln stehen als SQL in `supabase/` und werden einmalig im SQL Editor von Supabase ausgeführt, in der Reihenfolge der Dateinamen (`schema.sql`, dann `002_decks.sql`, dann `003_sources.sql`, dann `004_card_tags.sql`, dann `005_diary.sql`, dann `006_diary_kind.sql`, dann `007_diary_price.sql`). Neue Änderungen kommen als weitere nummerierte Datei dazu (`008_….sql`). Diese Dateien gehören nicht zur App und stehen nicht in `sw.js`.
+- Edge Functions liegen in `supabase/functions/<name>/index.ts` und werden im Dashboard (Edge Functions → Via Editor) per Kopieren angelegt, mit „Verify JWT“ aus (der Publishable key ist kein JWT). Bisher: `cardmarket-prices`.
 - Die Grenzen (z. B. maximale Länge von Namen und Notizen, Anzahl der Einträge) stehen sowohl in der Datenbank als auch in der App. Wer sie ändert, ändert beide Stellen.
 
 ## Ordnerstruktur
@@ -142,13 +144,13 @@ js/cardImages.js     einzige Stelle, die Bildadressen baut, und Bildnachweis
 js/cardLinks.js      einzige Stelle, die Links zur offiziellen Kartenseite (curiosa.io, mit FAQ) baut
 js/backup.js         Export/Import von Sammlung und Decks als JSON
 js/logic/            reine Hilfsfunktionen (filter.js, sort.js, stats.js, sync.js, decks.js, compare.js,
-                     sets.js, quickAdd.js, sources.js, tags.js, deckImport.js, deckStats.js, diary.js)
+                     sets.js, quickAdd.js, sources.js, tags.js, deckImport.js, deckStats.js, diary.js, prices.js)
 js/views/            Darstellung (searchView.js, quickAddView.js, collectionView.js, setProgressView.js, sourcesView.js,
                      deckView.js, deckEditor.js, diaryView.js, friendsView.js, friendDeckView.js, settingsView.js,
-                     accountView.js) und gemeinsame Bausteine (cardList.js, cardFilters.js, cardTags.js, deckParts.js,
+                     accountView.js) und gemeinsame Bausteine (cardList.js, cardFilters.js, cardTags.js, cardPrices.js, deckParts.js,
                      diaryParts.js, imageViewer.js, ui.js)
 js/vendor/           Fremdbibliotheken als lokale Kopie mit Lizenz (idb, supabase-js)
-supabase/            SQL für Tabellen und Zugriffsregeln (nicht Teil der App)
+supabase/            SQL für Tabellen und Zugriffsregeln, Edge Functions (nicht Teil der App)
 icons/               App-Icons (192 und 512 px, maskable)
 ```
 JavaScript als ES-Module (`import`/`export`), ohne Build-Tool.

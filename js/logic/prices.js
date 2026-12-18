@@ -142,3 +142,73 @@ export function displayPrice(price) {
 export function formatEuro(value) {
   return value.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
 }
+
+// ===== Summen =====
+// priceOf = (printing_id) → Preis in Euro oder null (in der App: getPriceOf aus views/cardPrices.js)
+
+const round2 = (value) => Math.round(value * 100) / 100;
+
+// Wert einer Sammlung (oder eines Ausschnitts davon).
+//   entries    = Einträge mit { printings } (z. B. aus buildSearchEntries)
+//   quantities = Map printing_id → Anzahl
+// Liefert { total, priced, unpriced }: Summe in Euro und wie viele Exemplare (k)einen Preis haben.
+export function collectionValue(entries, quantities, priceOf) {
+  let total = 0;
+  let priced = 0;
+  let unpriced = 0;
+  for (const entry of entries) {
+    for (const printing of entry.printings) {
+      const quantity = quantities.get(printing.id) ?? 0;
+      if (quantity === 0) continue;
+      const price = priceOf(printing.id);
+      if (price === null) {
+        unpriced += quantity;
+      } else {
+        total += price * quantity;
+        priced += quantity;
+      }
+    }
+  }
+  return { total: round2(total), priced, unpriced };
+}
+
+// Decks verweisen auf Karten, nicht auf Drucke. Als Preis einer Karte gilt deshalb ihr
+// günstigster Standard-Druck; hat kein Standard-Druck einen Preis, der günstigste überhaupt.
+// Liefert Map card_id → Preis (nur Karten mit Preis).
+export function cheapestCardPrices(printings, priceOf) {
+  const standard = new Map();
+  const any = new Map();
+  for (const printing of printings) {
+    const price = priceOf(printing.id);
+    if (price === null) continue;
+    const keep = (map) => {
+      if (!map.has(printing.card_id) || price < map.get(printing.card_id)) map.set(printing.card_id, price);
+    };
+    keep(any);
+    if (printing.finish === 'Standard') keep(standard);
+  }
+  for (const [cardId, price] of any) if (!standard.has(cardId)) standard.set(cardId, price);
+  return standard;
+}
+
+// Wert einer Kartenliste [{ card_id, quantity }] (z. B. Deck oder "Fehlt mir").
+//   cardPrices = Ergebnis von cheapestCardPrices()
+// Liefert { total, unpriced }: Summe in Euro und wie viele Exemplare keinen Preis haben.
+export function cardListValue(cards, cardPrices) {
+  let total = 0;
+  let unpriced = 0;
+  for (const { card_id: cardId, quantity } of cards) {
+    const price = cardPrices.get(cardId);
+    if (price === undefined) unpriced += quantity;
+    else total += price * quantity;
+  }
+  return { total: round2(total), unpriced };
+}
+
+// Text für eine Summe, z. B. "ca. 34,50 €" oder "ca. 34,50 € (3 Karten ohne Preis)".
+// null, wenn gar nichts einen Preis hat (dann zeigt die App lieber nichts an).
+export function valueText(total, unpriced, hasAnyPrice = total > 0) {
+  if (!hasAnyPrice) return null;
+  const missing = unpriced > 0 ? ` (${unpriced} ${unpriced === 1 ? 'Karte' : 'Karten'} ohne Preis)` : '';
+  return `ca. ${formatEuro(total)}${missing}`;
+}

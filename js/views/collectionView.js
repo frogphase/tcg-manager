@@ -15,6 +15,8 @@ import {
 import { renderCardItem, make, withTextMatchDivider } from './cardList.js';
 import { fillSelect } from './ui.js';
 import { createCardFilters } from './cardFilters.js';
+import { getPriceOf } from './cardPrices.js';
+import { collectionValue, valueText } from '../logic/prices.js';
 import { showSetProgressView, hideSetProgressView, initSetProgressView } from './setProgressView.js';
 import { showSourcesView, hideSourcesView, initSourcesView } from './sourcesView.js';
 
@@ -231,6 +233,10 @@ function renderSummary() {
       `${formatNumber(cards)} verschiedene ${cards === 1 ? 'Karte' : 'Karten'} · ` +
       `${formatNumber(copies)} ${copies === 1 ? 'Exemplar' : 'Exemplare'}`;
   }
+  // Wert der angezeigten Karten (Cardmarket-Trend), nur wenn Preise geladen sind
+  const value = collectionValue(filteredEntries ?? ownedEntries, quantities, getPriceOf);
+  const text = valueText(value.total, value.unpriced, value.priced > 0);
+  if (text) el('collection-summary').textContent += ` · Wert ${text}`;
 
   // Keine stillen Fehler: Einträge ohne passende Kartendaten sichtbar melden
   const unknown = findUnknownPrintings(entries, quantities);

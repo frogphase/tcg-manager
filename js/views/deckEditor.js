@@ -18,6 +18,8 @@ import { make, cardDetailsText, withTextMatchDivider } from './cardList.js';
 import { showMessage } from './ui.js';
 import { copyDeckList, renderDeckStats } from './deckParts.js';
 import { createCardFilters } from './cardFilters.js';
+import { getPriceOf } from './cardPrices.js';
+import { cheapestCardPrices, cardListValue, valueText, formatEuro } from '../logic/prices.js';
 
 const ADD_PAGE_SIZE = 50;   // so viele Suchtreffer auf einmal
 
@@ -59,6 +61,11 @@ function cardDataHint(element, before) {
   element.replaceChildren(before, link, '.');
 }
 
+// Preis je Karte des Decks (günstigster Druck). Neu berechnet bei jedem Aufbau; das geht schnell.
+function cardPrices() {
+  return cheapestCardPrices(state.entries.flatMap((entry) => entry.printings), getPriceOf);
+}
+
 // ===== Reiter umschalten =====
 
 function showTab(tab) {
@@ -94,7 +101,10 @@ function renderCardsTab() {
     el('deck-sections').replaceChildren();
     return;
   }
-  status.textContent = '';
+  // Deckwert: je Karte der günstigste Druck (Cardmarket-Trend); leer, solange keine Preise geladen sind
+  const value = cardListValue(state.deck.cards, cardPrices());
+  const text = valueText(value.total, value.unpriced);
+  status.textContent = text ? `Deckwert ${text}, je Karte der günstigste Druck.` : '';
   const groups = groupDeckCards(state.deck.cards, state.cardsById);
   el('deck-sections').replaceChildren(...groups.map(renderSection));
 }
@@ -250,12 +260,17 @@ function renderMissingTab() {
   }
 
   const total = missing.reduce((sum, m) => sum + m.missing, 0);
-  summary.textContent = missingSummary(total, missing.length);
+  const prices = cardPrices();
+  const value = cardListValue(missing.map((m) => ({ card_id: m.card_id, quantity: m.missing })), prices);
+  const text = valueText(value.total, value.unpriced);
+  summary.textContent = missingSummary(total, missing.length) + (text ? ` Kosten ${text}.` : '');
   list.replaceChildren(...missing.map((m) => {
     const info = make('div', 'deck-card-info');
+    const price = prices.get(m.card_id);
     info.append(
       make('div', 'card-name', m.name),
-      make('div', 'card-details', `brauche ${m.needed} · habe ${m.owned}`));
+      make('div', 'card-details',
+        `brauche ${m.needed} · habe ${m.owned}${price !== undefined ? ` · je ${formatEuro(price)}` : ''}`));
     const item = make('li', 'deck-card-row');
     item.append(info, make('span', 'missing-badge', `fehlt ${m.missing}`));
     return item;
@@ -285,6 +300,9 @@ export function setEditorState(newState) {
 export function initDeckEditor({ onCardsChange: callback }) {
   onCardsChange = callback;
   el('deck-copy-button').addEventListener('click', handleCopy);
+
+  // Neue Preise geladen → sichtbaren Reiter neu aufbauen (Deckwert, Kosten der fehlenden Karten)
+  window.addEventListener('prices-updated', render);
 
   for (const tab of document.querySelectorAll('#deck-content .tab')) {
     tab.addEventListener('click', () => showTab(tab.dataset.tab));
