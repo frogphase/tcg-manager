@@ -98,7 +98,7 @@ Die App muss weiterhin ohne Anmeldung und ohne Internet voll nutzbar bleiben.
 - [ ] Tisch (Arbeitsansicht für den Deckbau, Vorbild Canvas von „Play Sorcery Online“). Ziel: Tisch leer oder mit einem vorhandenen Deck beginnen, Karten frei verschieben (keine benannten Haufen), automatisch sortieren, am Ende alle Karten zu einem Deck machen (neues Deck oder das Ausgangsdeck aktualisieren, nie von selbst überschreiben).
   - [x] Schritt 1: Deck auf dem Tisch ansehen (`#tisch/deck/<id>`): Minions nach Kosten, andere Spells, Sites; Zähler, kleine Kostenkurve, Zoom. Die Anordnung passt sich der Bildschirmform an (`logic/table.js`, `views/tableView.js`)
   - [x] Schritt 2: Karten verschieben (Raster, Stapel machen Platz bzw. rücken zusammen), „Sortieren“, Rückgängig; Tische speichern und abgleichen (Liste „Tische“ unter den Decks, `#tisch/<id>`). „Auf den Tisch legen“ im Deck öffnet den zuletzt benutzten Tisch dieses Decks; gespeichert wird erst beim ersten Verschieben. Hat das Deck inzwischen andere Karten, bietet der Tisch „Übernehmen“ an
-  - [ ] Schritt 3: leerer Tisch, Karten suchen und hinlegen
+  - [x] Schritt 3: „Leeren Tisch beginnen“ (`#tisch/neu`, gespeichert mit der ersten Karte); „+ Karten“ öffnet die Kartenauswahl (`views/tablePicker.js`): dieselbe Suche und Filter wie überall, dazu „Nur eigene Karten“; Antippen legt hin, gedrückt halten zeigt groß. Karte auf dem Tisch antippen: −/+ und „Vom Tisch nehmen“, oder zum unteren Streifen ziehen. Der Hinweis auf ein geändertes Deck erscheint nur, wenn das Deck nach dem Tisch geändert wurde
   - [ ] Schritt 4: Tisch zum Deck machen
 - [ ] Tagebuch später: Versionsverlauf pro Deck (alle Stände aus dem Tagebuch), Siegquote pro Deck, Fotos
 - [ ] Wunschliste
@@ -153,7 +153,7 @@ js/backup.js         Export/Import von Sammlung und Decks als JSON
 js/logic/            reine Hilfsfunktionen (filter.js, sort.js, stats.js, sync.js, decks.js, compare.js,
                      sets.js, quickAdd.js, sources.js, tags.js, deckImport.js, deckStats.js, table.js, diary.js, prices.js)
 js/views/            Darstellung (searchView.js, quickAddView.js, collectionView.js, setProgressView.js, sourcesView.js,
-                     deckView.js, deckEditor.js, tableView.js, diaryView.js, friendsView.js, friendDeckView.js, settingsView.js,
+                     deckView.js, deckEditor.js, tableView.js, tablePicker.js, diaryView.js, friendsView.js, friendDeckView.js, settingsView.js,
                      accountView.js) und gemeinsame Bausteine (cardList.js, cardFilters.js, cardTags.js, cardPrices.js, deckParts.js,
                      diaryParts.js, imageViewer.js, ui.js)
 js/vendor/           Fremdbibliotheken als lokale Kopie mit Lizenz (idb, supabase-js)

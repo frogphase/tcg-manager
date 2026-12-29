@@ -339,6 +339,48 @@ export function moveTableCard(items, index, x, y) {
   return toTableCards(others);
 }
 
+// Nimmt die Karte an Stelle index vom Tisch; ihr Stapel rückt zusammen.
+export function removeTableCard(items, index) {
+  // Weit weg schieben und dann weglassen: So gilt dieselbe Regel fürs Zusammenrücken
+  return moveTableCard(items, index, MAX_POSITION, MAX_POSITION).filter((_, i) => i !== index);
+}
+
+// Legt ein Exemplar einer Karte auf den Tisch. Liegt sie dort schon, steigt die Anzahl.
+// Sonst kommt sie rechts neben die zuletzt hingelegte Karte, bzw. in eine neue Reihe unter
+// alles andere. last = { index, x, y } der zuletzt hingelegten Karte oder null; wurde sie
+// inzwischen verschoben, beginnt eine neue Reihe.
+// Liefert { cards, index } (index = Stelle der Karte in cards).
+export function addTableCard(tableCards, card, cardsById, last = null) {
+  const section = defaultSection(card);
+  const existing = tableCards.findLastIndex((c) => c.card_id === card.id && c.section === section);
+  if (existing >= 0) {
+    return {
+      cards: tableCards.map((c, i) => (i === existing ? { ...c, quantity: c.quantity + 1 } : c)),
+      index: existing,
+    };
+  }
+
+  const items = tableItems(tableCards, cardsById);
+  const [added] = tableItems([{ card_id: card.id, section, quantity: 1, x: 0, y: 0 }], cardsById);
+  const bounds = tableBounds(items);
+  if (items.length > 0) {
+    added.x = snap(bounds.x);
+    added.y = snapUp(bounds.y + bounds.height + BLOCK_GAP);
+  }
+  const before = last && items[last.index];
+  if (before && before.x === last.x && before.y === last.y) {
+    const x = before.x + (before.sideways ? SITE_COLUMN : COLUMN);
+    const right = x + added.width;
+    const isFree = !items.some((o) => x < o.x + o.width && right > o.x &&
+      before.y < o.y + o.height && before.y + added.height > o.y);
+    if (isFree && right <= bounds.x + Math.max(bounds.width, 5 * COLUMN)) {
+      added.x = x;
+      added.y = before.y;
+    }
+  }
+  return { cards: [...tableCards, ...toTableCards([added])], index: tableCards.length };
+}
+
 // Nur die Felder, die gespeichert werden
 export const toTableCards = (items) =>
   items.map(({ card_id, section, quantity, x, y }) => ({ card_id, section, quantity, x, y }));

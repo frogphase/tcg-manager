@@ -70,6 +70,7 @@ const APP_FILES = [
   './js/views/deckEditor.js',
   './js/views/deckParts.js',
   './js/views/tableView.js',
+  './js/views/tablePicker.js',
   './js/views/friendsView.js',
   './js/views/friendDeckView.js',
   './js/views/diaryView.js',

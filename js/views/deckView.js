@@ -161,7 +161,6 @@ function renderDeckList(decks, byId) {
 
 // Liste der gespeicherten Tische, zuletzt benutzte zuerst (siehe tableView.js)
 function renderTableList(tables) {
-  el('deck-tables').hidden = tables.length === 0;
   const latestFirst = [...tables].sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
   el('table-list').replaceChildren(...latestFirst.map((table) => {
     const count = table.cards.reduce((sum, c) => sum + c.quantity, 0);

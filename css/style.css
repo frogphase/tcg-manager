@@ -2877,3 +2877,273 @@ a.button {
     border-radius: 8px 0 0 0;
   }
 }
+
+/* ===== Tisch: Kartenauswahl (tablePicker.js) ===== */
+
+/* Fläche und Kartenauswahl: im Hochformat untereinander, im Querformat nebeneinander */
+.table-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.table-add {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  min-height: 52px;
+  padding: 0 20px;
+  border: none;
+  border-radius: 26px;
+  background: var(--accent);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6);
+  color: #1c1a17;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.has-picker .table-add,
+.has-picker .table-tools {
+  display: none;
+}
+
+.table-picker {
+  flex: 0 0 58%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border-top: 2px solid var(--accent);
+}
+
+.table-picker-search {
+  flex-direction: row;
+  margin: 0;
+  padding: 8px;
+}
+
+.table-picker-search .query-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.table-picker-close {
+  flex-shrink: 0;
+  width: 44px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
+.table-picker-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 0 8px 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.table-picker-status {
+  margin: 0 0 6px;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.table-picker-feedback {
+  margin: 0;
+  padding: 6px 12px;
+  border-top: 1px solid var(--border);
+  font-size: 0.9rem;
+}
+
+.table-picker-feedback:empty {
+  display: none;
+}
+
+.picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Trennzeile "Im Kartentext gefunden" über die ganze Breite */
+.picker-grid .list-divider {
+  grid-column: 1 / -1;
+}
+
+.picker-card {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.picker-card:active .picker-picture {
+  outline: 3px solid var(--accent);
+}
+
+/* Höchstzahl erreicht */
+.picker-card:disabled {
+  cursor: default;
+}
+
+.picker-card:disabled img {
+  opacity: 0.35;
+}
+
+.picker-picture {
+  position: relative;
+  display: block;
+  aspect-ratio: 146 / 204;
+  border-radius: 5px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.picker-picture img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Site, hochkant gespeichert: gedreht und so groß, dass sie quer hineinpasst */
+.picker-picture img.is-turned {
+  inset: auto;
+  top: 50%;
+  left: 50%;
+  width: calc(100% * 146 / 204);
+  height: auto;
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+
+.picker-name {
+  display: block;
+  margin-top: 2px;
+  overflow: hidden;
+  font-size: 0.72rem;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picker-count,
+.picker-owned {
+  position: absolute;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 18px;
+}
+
+.picker-count {
+  top: 4px;
+  right: 4px;
+  background: var(--accent);
+  color: #1c1a17;
+}
+
+.picker-owned {
+  bottom: 4px;
+  left: 4px;
+  background: rgba(20, 18, 15, 0.85);
+  color: var(--text);
+}
+
+.picker-owned.is-missing {
+  color: var(--error);
+}
+
+/* Streifen zum Wegnehmen, solange man eine Karte zieht. Liegt über Knöpfen und Kartenauswahl. */
+.table-trash {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 12px;
+  background: #3a211d;
+  border-top: 2px dashed var(--error);
+  color: var(--text);
+  font-size: 0.9rem;
+  text-align: center;
+  pointer-events: none;
+}
+
+.table-trash.is-active {
+  background: var(--error);
+  color: #1c1a17;
+  font-weight: 700;
+}
+
+/* Eben hingelegt: kurz aufleuchten, damit man die Karte auf dem Tisch findet */
+.table-card.is-new {
+  animation: table-card-new 1.2s ease-out;
+}
+
+@keyframes table-card-new {
+  from { box-shadow: 0 0 0 16px var(--accent); }
+  to { box-shadow: 0 0 0 1px #000; }
+}
+
+/* Großansicht einer Karte auf dem Tisch */
+.table-card-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+}
+
+.table-card-remove {
+  flex: 1;
+  width: auto;
+  margin-top: 0;
+}
+
+.table-card-have {
+  width: 100%;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+@media (orientation: landscape) {
+  .table-body {
+    flex-direction: row;
+  }
+
+  .table-picker {
+    flex: 0 0 clamp(280px, 38%, 480px);
+    border-top: none;
+    border-left: 2px solid var(--accent);
+  }
+}
+
+/* Querformat am Handy: Die anderen Knöpfe schweben unten rechts, also dieser links */
+@media (max-height: 500px) {
+  .table-add {
+    right: auto;
+    left: 12px;
+  }
+}

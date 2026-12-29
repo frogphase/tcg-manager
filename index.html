@@ -252,9 +252,10 @@
         <p id="decks-status" class="list-status" role="status"></p>
         <ul id="deck-list" class="deck-list"></ul>
 
-        <!-- Gespeicherte Tische (Arbeitsflächen), nur sichtbar, wenn es welche gibt -->
-        <div id="deck-tables" hidden>
+        <!-- Tische (Arbeitsflächen zum Ausprobieren), siehe tableView.js -->
+        <div id="deck-tables">
           <h2 class="friend-section-title">Tische</h2>
+          <a class="button button-secondary panel-link" href="#tisch/neu">Leeren Tisch beginnen</a>
           <ul id="table-list" class="deck-list"></ul>
         </div>
       </div>
@@ -364,20 +365,41 @@
           <input type="text" id="table-name-input" maxlength="60" required autocomplete="off" aria-label="Name des Tisches">
           <button type="submit" class="button">Umbenennen</button>
         </form>
+        <button type="button" id="table-take-deck-menu" class="button button-secondary" hidden>Durch aktuellen Deck-Stand ersetzen</button>
         <button type="button" id="table-delete" class="button button-danger">Tisch löschen</button>
         <p id="table-menu-message" class="message" role="status"></p>
       </div>
-      <!-- Nur sichtbar, wenn das Deck inzwischen andere Karten hat als der Tisch -->
+      <!-- Nur sichtbar, wenn das Deck nach dem Tisch geändert wurde -->
       <div id="table-deck-changed" class="table-notice" hidden>
-        <span>Das Deck hat inzwischen andere Karten.</span>
+        <span>Das Deck wurde seitdem geändert.</span>
         <button type="button" id="table-take-deck" class="table-tool">Übernehmen</button>
       </div>
       <p id="table-save-error" class="error table-save-error" role="alert"></p>
-      <div id="table-area" class="table-area">
-        <div id="table-world" class="table-world"></div>
+      <div id="table-body" class="table-body">
+        <div id="table-area" class="table-area">
+          <div id="table-world" class="table-world"></div>
+          <p id="table-status" class="list-status table-status" role="status" hidden></p>
+        </div>
+        <button type="button" id="table-add" class="table-add" hidden>+ Karten</button>
+        <!-- Kartenauswahl: suchen, filtern, antippen (baut tablePicker.js) -->
+        <div id="table-picker" class="table-picker" hidden>
+          <div class="search-controls table-picker-search">
+            <input type="search" id="table-picker-query" placeholder="Name, Text, Schlagwort …"
+                   aria-label="Suche nach Name, Kartentext oder Schlagwort" autocomplete="off" enterkeyhint="search">
+            <button type="button" id="table-picker-close" class="table-picker-close" aria-label="Kartenauswahl schließen">✕</button>
+          </div>
+          <div class="table-picker-scroll">
+            <div id="table-picker-filters" class="search-controls"></div>
+            <p id="table-picker-status" class="table-picker-status"></p>
+            <ul id="table-picker-results" class="picker-grid"></ul>
+            <button type="button" id="table-picker-more" class="button button-secondary" hidden>Weitere anzeigen</button>
+          </div>
+          <p id="table-picker-feedback" class="table-picker-feedback" role="status"></p>
+        </div>
+        <!-- Erscheint, solange man eine Karte zieht -->
+        <div id="table-trash" class="table-trash" hidden>Hier loslassen, um die Karte vom Tisch zu nehmen</div>
       </div>
-      <p id="table-status" class="list-status table-status" role="status" hidden></p>
-      <div class="table-tools">
+      <div id="table-tools" class="table-tools">
         <button type="button" id="table-sort" class="table-tool table-tool-text" disabled>Sortieren</button>
         <button type="button" id="table-undo" class="table-tool" aria-label="Rückgängig" title="Rückgängig" disabled>↶</button>
         <button type="button" id="table-fit" class="table-tool table-tool-text table-fit">Alles zeigen</button>
