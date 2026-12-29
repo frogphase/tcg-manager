@@ -15,12 +15,14 @@ import * as remote from './remoteStore.js';
 import {
   planPull, planDuplicateMerge, planLocalUpload, planLocalDeckUpload, planLocalSourceUpload,
   planOrphanSourceFix, planTagMerge, planLocalTagUpload, planLocalDiaryUpload, markChanged, toServerRow,
-  fromServerRow, MAX_QUANTITY, COLLECTION_TABLE, DECKS_TABLE, SOURCES_TABLE, CARD_TAGS_TABLE, DIARY_TABLE,
+  fromServerRow, MAX_QUANTITY, COLLECTION_TABLE, DECKS_TABLE, SOURCES_TABLE, CARD_TAGS_TABLE, DIARY_TABLE, TABLES_TABLE,
+  planLocalTableUpload,
 } from './logic/sync.js';
 import { normalizeDeckCards, MAX_DECK_NAME_LENGTH, MAX_DECK_NOTE_LENGTH } from './logic/decks.js';
 import { cleanSourceFields, planQuantityChange, planAssignUnknown, planMoveToUnknown } from './logic/sources.js';
 import { cleanTags } from './logic/tags.js';
 import { cleanDiaryFields, makeDeckSnapshot, planSourceEntries, sourceMirror } from './logic/diary.js';
+import { cleanTableName, normalizeTableCards, normalizeTableLabels } from './logic/table.js';
 import { matchPrices } from './logic/prices.js';
 
 const DB_NAME = 'sorcery-manager';
@@ -30,7 +32,8 @@ const DB_NAME = 'sorcery-manager';
 // Version 3: Store "sources" (Herkunft der Karten), Index source_id in "collection"
 // Version 4: Store "card_tags" (eigene Schlagworte pro Karte)
 // Version 5: Store "diary" (Tagebuch)
-const DB_VERSION = 5;
+// Version 6: Store "tables" (Tische für den Deckbau)
+const DB_VERSION = 6;
 
 // Die geöffnete Datenbank merken, damit sie nur einmal geöffnet wird.
 let dbPromise = null;
@@ -81,6 +84,11 @@ function getDB() {
           // Tagebuch: ein Datensatz pro Eintrag. Schlüssel = eigene UUID.
           const diary = db.createObjectStore('diary', { keyPath: 'id' });
           diary.createIndex('user_id', 'user_id');
+        }
+        if (oldVersion < 6) {
+          // Tische für den Deckbau. Schlüssel = eigene UUID.
+          const tables = db.createObjectStore('tables', { keyPath: 'id' });
+          tables.createIndex('user_id', 'user_id');
         }
       },
       // Eine andere geöffnete Seite der App hat noch die alte Version offen und blockiert
@@ -330,7 +338,7 @@ async function applyQuantityChanges(tx, printingId, plan) {
 // Ersetzt die komplette Sammlung des aktuellen Nutzers (beim Backup-Import),
 // wenn decks nicht null ist, auch alle seine Decks, und wenn sources nicht null ist,
 // auch alle seine Quellen (Herkunft der Karten), und wenn cardTags nicht null ist,
-// auch alle seine Schlagworte.
+// auch alle seine Schlagworte. Ebenso diary (Tagebuch) und tables (Tische).
 // Die Einträge, Decks und Quellen müssen fertig geprüft sein; user_id wird hier gesetzt.
 // Angemeldet: Alte Einträge/Decks/Quellen werden als gelöscht markiert, neue bekommen neue IDs
 // (eine ID aus einem fremden Backup könnte schon einem anderen Nutzer gehören),
@@ -338,7 +346,7 @@ async function applyQuantityChanges(tx, printingId, plan) {
 // neuen IDs ihrer Quellen. Ein Verweis auf eine Quelle, die nicht dabei ist, wird zu
 // "Herkunft unbekannt".
 // Läuft in EINER Transaktion: Entweder klappt alles, oder alles bleibt, wie es war.
-export async function replaceCollection(entries, decks = null, sources = null, cardTags = null, diary = null) {
+export async function replaceCollection(entries, decks = null, sources = null, cardTags = null, diary = null, tables = null) {
   const userId = currentUserId();
   const synced = isSynced(userId);
   const now = new Date().toISOString();
@@ -348,6 +356,7 @@ export async function replaceCollection(entries, decks = null, sources = null, c
   if (decks !== null) storeNames.push('decks');
   if (cardTags !== null) storeNames.push('card_tags');
   if (diary !== null) storeNames.push('diary');
+  if (tables !== null) storeNames.push('tables');
   const tx = db.transaction(storeNames, 'readwrite');
 
   const operations = [];
@@ -398,6 +407,12 @@ export async function replaceCollection(entries, decks = null, sources = null, c
         ...entry,
         deck_id: deckIds.get(entry.deck_id) ?? null,
         source_id: sourceIds.get(entry.source_id) ?? null,
+      })));
+    }
+    if (tables !== null) {
+      await replaceIn(tx.objectStore('tables'), tables.map((table) => ({
+        ...table,
+        deck_id: deckIds.get(table.deck_id) ?? null,
       })));
     }
   } catch (error) {
@@ -934,6 +949,93 @@ export async function deleteDiaryEntry(entryId) {
   }
 }
 
+// ===== Tische (Arbeitsfläche für den Deckbau) =====
+// Ein Tisch: { id, user_id, name, deck_id, cards: [{ card_id, section, quantity, x, y }], labels,
+// created_at, updated_at }, siehe logic/table.js. Angemeldet werden Tische wie Decks abgeglichen.
+
+// Alle Tische des aktuellen Nutzers (ohne gelöschte, die noch hochgeladen werden).
+export async function getTables() {
+  const db = await getDB();
+  const tables = await db.getAllFromIndex('tables', 'user_id', currentUserId());
+  return tables.filter((table) => !table.deleted);
+}
+
+// Ein Tisch des aktuellen Nutzers oder null.
+export async function getTable(tableId) {
+  const db = await getDB();
+  const table = await db.get('tables', tableId);
+  return table && !table.deleted && table.user_id === currentUserId() ? table : null;
+}
+
+// Legt einen Tisch an. fields: name, optional deck_id, cards, labels. Liefert den Tisch.
+export async function createTable(fields) {
+  const userId = currentUserId();
+  const now = new Date().toISOString();
+  const table = {
+    id: crypto.randomUUID(),
+    user_id: userId,
+    name: cleanTableName(fields.name),
+    deck_id: fields.deck_id ?? null,
+    cards: normalizeTableCards(fields.cards ?? []),
+    labels: normalizeTableLabels(fields.labels ?? []),
+    created_at: now,
+    updated_at: now,
+  };
+  const db = await getDB();
+  const saved = isSynced(userId) ? markChanged(table, now) : table;
+  await db.add('tables', saved);
+  if (isSynced(userId)) requestSync();
+  return saved;
+}
+
+// Ändert einen Tisch. changes darf name, cards und labels enthalten. Liefert den Tisch.
+export async function updateTable(tableId, changes) {
+  const userId = currentUserId();
+  const now = new Date().toISOString();
+  const db = await getDB();
+  const tx = db.transaction('tables', 'readwrite');
+  try {
+    const table = await tx.store.get(tableId);
+    if (!table || table.deleted || table.user_id !== userId) {
+      throw new Error('Der Tisch wurde nicht gefunden.');
+    }
+    const updated = { ...table, updated_at: now };
+    if ('name' in changes) updated.name = cleanTableName(changes.name);
+    if ('cards' in changes) updated.cards = normalizeTableCards(changes.cards);
+    if ('labels' in changes) updated.labels = normalizeTableLabels(changes.labels);
+    const saved = isSynced(userId) ? markChanged(updated, now) : updated;
+    await tx.store.put(saved);
+    await tx.done;
+    if (isSynced(userId)) requestSync();
+    return saved;
+  } catch (error) {
+    tx.done.catch(() => {});
+    throw error;
+  }
+}
+
+// Löscht einen Tisch. Angemeldet wird er erst als gelöscht markiert, bis der Server Bescheid weiß.
+export async function deleteTable(tableId) {
+  const userId = currentUserId();
+  const db = await getDB();
+  const tx = db.transaction('tables', 'readwrite');
+  try {
+    const table = await tx.store.get(tableId);
+    if (table && table.user_id === userId && !table.deleted) {
+      if (isSynced(userId)) {
+        await tx.store.put(markChanged({ ...table, deleted: true }, new Date().toISOString()));
+      } else {
+        await tx.store.delete(tableId);
+      }
+    }
+    await tx.done;
+    if (isSynced(userId)) requestSync();
+  } catch (error) {
+    tx.done.catch(() => {});
+    throw error;
+  }
+}
+
 // ===== Kartenpreise =====
 // Die Preise liegen als ein einziger Eintrag "prices" im Store "meta" (gut 3000 Drucke, wenige
 // hundert KB). So braucht es keinen eigenen Store und kein Datenbank-Upgrade.
@@ -1096,6 +1198,17 @@ const SYNC_TABLES = [
     changedEvent: 'diary-changed',
     // Neu mit supabase/005_diary.sql. Fehlt die Tabelle noch, bleibt das Tagebuch vorerst
     // nur auf dem Gerät.
+    optional: true,
+  },
+  {
+    store: 'tables',
+    table: TABLES_TABLE,
+    fetch: (userId) => remote.fetchTables(userId),
+    upsert: (rows) => remote.upsertTableRows(rows),
+    remove: (ids) => remote.deleteTableRows(ids),
+    changedEvent: 'tables-changed',
+    // Neu mit supabase/008_deck_tables.sql. Fehlt die Tabelle noch, bleiben die Tische
+    // vorerst nur auf dem Gerät.
     optional: true,
   },
 ];
@@ -1369,6 +1482,16 @@ export async function uploadLocalCollection() {
     ...diaryPlan.removeIds.map((id) => diaryTx.store.delete(id)),
   ]);
 
+  // Tische ohne Konto übernehmen; sie zeigen auf die neuen Deck-IDs
+  const tableTx = db.transaction('tables', 'readwrite');
+  const localTables = await tableTx.store.index('user_id').getAll(LOCAL_USER_ID);
+  const tablePlan = planLocalTableUpload(localTables, user.id, new Date().toISOString(),
+    () => crypto.randomUUID(), deckPlan.idMap);
+  await finish(tableTx, [
+    ...tablePlan.put.map((table) => tableTx.store.put(table)),
+    ...tablePlan.removeIds.map((id) => tableTx.store.delete(id)),
+  ]);
+
   // Schlagworte ohne Konto übernehmen (pro Karte mit vorhandenen vereinigt, siehe planLocalTagUpload)
   const tagTx = db.transaction('card_tags', 'readwrite');
   const [localTags, userTags] = await Promise.all([
@@ -1386,6 +1509,7 @@ export async function uploadLocalCollection() {
   window.dispatchEvent(new CustomEvent('collection-changed', { detail: { source: 'upload' } }));
   window.dispatchEvent(new CustomEvent('decks-changed', { detail: { source: 'upload' } }));
   window.dispatchEvent(new CustomEvent('diary-changed', { detail: { source: 'upload' } }));
+  window.dispatchEvent(new CustomEvent('tables-changed', { detail: { source: 'upload' } }));
   try {
     await syncNow();
     const stillPending = await countPendingChanges();

@@ -121,6 +121,7 @@ try {
       window.dispatchEvent(new CustomEvent('decks-changed', { detail: { source: 'auth' } }));
       window.dispatchEvent(new CustomEvent('card-tags-changed', { detail: { source: 'auth' } }));
       window.dispatchEvent(new CustomEvent('diary-changed', { detail: { source: 'auth' } }));
+      window.dispatchEvent(new CustomEvent('tables-changed', { detail: { source: 'auth' } }));
     }
     requestSync(0);
   });

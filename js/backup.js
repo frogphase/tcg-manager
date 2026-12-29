@@ -13,19 +13,21 @@
 //   4 = zusätzlich eigene Schlagworte pro Karte (card_tags). Ältere Dateien ändern die
 //       Schlagworte nicht.
 //   5 = zusätzlich das Tagebuch (diary). Ältere Dateien ändern das Tagebuch nicht.
+//   6 = zusätzlich die Tische für den Deckbau (tables). Ältere Dateien ändern die Tische nicht.
 
 import {
-  getAllCards, getAllPrintings, getCollection, getDecks, getSources, getCardTags, getDiaryEntries,
+  getAllCards, getAllPrintings, getCollection, getDecks, getSources, getCardTags, getDiaryEntries, getTables,
   replaceCollection, setMeta,
 } from './storage.js';
 import { cleanSourceFields } from './logic/sources.js';
 import { cleanTags } from './logic/tags.js';
 import { cleanDiaryFields, normalizeSnapshot } from './logic/diary.js';
+import { cleanTableName, normalizeTableCards, normalizeTableLabels } from './logic/table.js';
 import { MAX_QUANTITY } from './logic/sync.js';
 import { normalizeDeckCards, MAX_DECK_NAME_LENGTH, MAX_DECK_NOTE_LENGTH } from './logic/decks.js';
 
 const APP_ID = 'sorcery-collection-manager';
-const FORMAT_VERSION = 5;
+const FORMAT_VERSION = 6;
 
 // Dieselben Grenzen wie in der Online-Datenbank (supabase/schema.sql). Ein Eintrag darüber
 // würde beim Hochladen abgelehnt und den Abgleich blockieren.
@@ -38,7 +40,7 @@ const MAX_PRINTING_ID_LENGTH = 100;
 // Baut das Backup-Objekt (reine Funktion).
 // printing_slug und card_name sind Zusatzinfos: lesbar für Menschen und Reserveschlüssel,
 // falls die API einmal neue IDs vergibt.
-export function buildBackup({ collection, decks, sources = [], cardTags = [], diary = [], printings, cards },
+export function buildBackup({ collection, decks, sources = [], cardTags = [], diary = [], tables = [], printings, cards },
   now = new Date()) {
   const printingById = new Map(printings.map((p) => [p.id, p]));
   const cardById = new Map(cards.map((c) => [c.id, c]));
@@ -95,6 +97,16 @@ export function buildBackup({ collection, decks, sources = [], cardTags = [], di
       created_at: entry.created_at,
       updated_at: entry.updated_at,
     })),
+    // Tische: Karten mit Position; card_name nur zum Lesen und als Reserveschlüssel
+    tables: tables.map((table) => ({
+      id: table.id,
+      name: table.name,
+      deck_id: table.deck_id,
+      cards: table.cards.map((c) => ({ ...c, card_name: cardById.get(c.card_id)?.name ?? null })),
+      labels: table.labels,
+      created_at: table.created_at,
+      updated_at: table.updated_at,
+    })),
     // Nur die eigenen Felder, ohne user_id und Abgleich-Felder
     decks: decks.map((deck) => ({
       id: deck.id,
@@ -114,11 +126,12 @@ export function buildBackup({ collection, decks, sources = [], cardTags = [], di
 
 // Erzeugt den Inhalt der Backup-Datei. Liefert { text, filename, copies, deckCount }.
 export async function exportBackup() {
-  const [collection, decks, sources, cardTags, diary, printings, cards] = await Promise.all(
-    [getCollection(), getDecks(), getSources(), getCardTags(), getDiaryEntries(), getAllPrintings(), getAllCards()]);
+  const [collection, decks, sources, cardTags, diary, tables, printings, cards] = await Promise.all(
+    [getCollection(), getDecks(), getSources(), getCardTags(), getDiaryEntries(), getTables(),
+      getAllPrintings(), getAllCards()]);
 
   const now = new Date();
-  const backup = buildBackup({ collection, decks, sources, cardTags, diary, printings, cards }, now);
+  const backup = buildBackup({ collection, decks, sources, cardTags, diary, tables, printings, cards }, now);
   const date = now.toISOString().slice(0, 10); // "2026-12-05"
 
   await setMeta('lastExportAt', now.toISOString());
@@ -147,7 +160,8 @@ const isNonEmptyString = (value) => typeof value === 'string' && value.trim() !=
 //          decks (null bei Version 1 = Decks nicht ändern), invalidDeckCount,
 //          sources (null bis Version 2 = Quellen nicht ändern), invalidSourceCount,
 //          cardTags (null bis Version 3 = Schlagworte nicht ändern), invalidTagCount,
-//          diary (null bis Version 4 = Tagebuch nicht ändern), invalidDiaryCount }
+//          diary (null bis Version 4 = Tagebuch nicht ändern), invalidDiaryCount,
+//          tables (null bis Version 5 = Tische nicht ändern), invalidTableCount }
 export function parseBackup(text, printings, cards = []) {
   let data;
   try {
@@ -183,6 +197,10 @@ export function parseBackup(text, printings, cards = []) {
   // Ab Version 5 gehört das Tagebuch dazu
   if (data.format_version >= 5 && !Array.isArray(data.diary)) {
     throw new Error('Die Backup-Datei enthält kein Tagebuch.');
+  }
+  // Ab Version 6 gehören die Tische dazu
+  if (data.format_version >= 6 && !Array.isArray(data.tables)) {
+    throw new Error('Die Backup-Datei enthält keine Tische.');
   }
   const tagResult = data.format_version >= 4
     ? parseCardTags(data.card_tags, cards)
@@ -262,6 +280,9 @@ export function parseBackup(text, printings, cards = []) {
   const diaryResult = data.format_version >= 5
     ? parseDiary(data.diary, new Set(deckResult.decks.map((d) => d.id)), validSourceIds)
     : { diary: null, invalidDiaryCount: 0 };
+  const tableResult = data.format_version >= 6
+    ? parseTables(data.tables, new Set(deckResult.decks.map((d) => d.id)), cards)
+    : { tables: null, invalidTableCount: 0 };
 
   return {
     entries,
@@ -274,6 +295,7 @@ export function parseBackup(text, printings, cards = []) {
     ...sourceResult,
     ...tagResult,
     ...diaryResult,
+    ...tableResult,
   };
 }
 
@@ -308,6 +330,44 @@ export function parseDiary(rawEntries, deckIds, sourceIds) {
     });
   }
   return { diary, invalidDiaryCount };
+}
+
+// Prüft die Tische einer Backup-Datei (reine Funktion), mit denselben Regeln wie in der App
+// (logic/table.js). Liefert { tables, invalidTableCount }.
+export function parseTables(rawTables, deckIds, cards) {
+  const cardIds = new Set(cards.map((c) => c.id));
+  const idsByName = new Map();
+  for (const card of cards) idsByName.set(card.name, idsByName.has(card.name) ? null : card.id);
+
+  const now = new Date().toISOString();
+  const seenIds = new Set();
+  const tables = [];
+  let invalidTableCount = 0;
+
+  for (const raw of rawTables) {
+    let name;
+    try {
+      name = cleanTableName(raw?.name);
+    } catch {
+      invalidTableCount++;
+      continue;
+    }
+    const id = isNonEmptyString(raw.id) && !seenIds.has(raw.id) ? raw.id : crypto.randomUUID();
+    seenIds.add(id);
+    // Unbekannte Karten-ID, aber eindeutiger bekannter Name → neue ID (wie bei Decks)
+    const tableCards = (Array.isArray(raw.cards) ? raw.cards : []).map((c) =>
+      (cardIds.has(c?.card_id) ? c : { ...c, card_id: idsByName.get(c?.card_name) ?? c?.card_id }));
+    tables.push({
+      id,
+      name,
+      deck_id: deckIds.has(raw.deck_id) ? raw.deck_id : null,
+      cards: normalizeTableCards(tableCards),
+      labels: normalizeTableLabels(raw.labels),
+      created_at: isNonEmptyString(raw.created_at) ? raw.created_at : now,
+      updated_at: isNonEmptyString(raw.updated_at) ? raw.updated_at : now,
+    });
+  }
+  return { tables, invalidTableCount };
 }
 
 // Prüft die Schlagworte einer Backup-Datei (reine Funktion), mit denselben Regeln wie in
@@ -431,8 +491,9 @@ export function parseDecks(rawDecks, cards) {
 // (currentCopies, currentDeckCount).
 export async function prepareImport(file) {
   const text = await file.text();
-  const [printings, cards, collection, decks, sources, cardTags, diary] = await Promise.all(
-    [getAllPrintings(), getAllCards(), getCollection(), getDecks(), getSources(), getCardTags(), getDiaryEntries()]);
+  const [printings, cards, collection, decks, sources, cardTags, diary, tables] = await Promise.all(
+    [getAllPrintings(), getAllCards(), getCollection(), getDecks(), getSources(), getCardTags(),
+      getDiaryEntries(), getTables()]);
   const preview = parseBackup(text, printings, cards);
   return {
     ...preview,
@@ -441,11 +502,12 @@ export async function prepareImport(file) {
     currentSourceCount: sources.length,
     currentTagCardCount: cardTags.length,
     currentDiaryCount: diary.length,
+    currentTableCount: tables.length,
   };
 }
 
 // Ersetzt die Sammlung, (ab Version 2) die Decks, (ab Version 3) die Quellen und
-// (ab Version 4) die Schlagworte und (ab Version 5) das Tagebuch durch die geprüften Daten.
+// (ab Version 4) die Schlagworte und (ab Version 5) das Tagebuch und (ab Version 6) die Tische durch die geprüften Daten.
 export async function applyImport(preview) {
-  await replaceCollection(preview.entries, preview.decks, preview.sources, preview.cardTags, preview.diary);
+  await replaceCollection(preview.entries, preview.decks, preview.sources, preview.cardTags, preview.diary, preview.tables);
 }

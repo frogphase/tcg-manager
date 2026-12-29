@@ -2613,7 +2613,7 @@ a.button {
 }
 
 .table-curve-column {
-  width: 13px;
+  width: 12px;
   text-align: center;
 }
 
@@ -2761,14 +2761,14 @@ a.button {
 .table-tools {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
+  gap: 6px;
+  padding: 6px 8px;
   background: var(--bg);
   border-top: 1px solid var(--border);
 }
 
 .table-tool {
-  min-width: var(--touch);
+  min-width: 44px;
   height: var(--touch);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -2779,17 +2779,85 @@ a.button {
   cursor: pointer;
 }
 
-.table-fit {
-  margin-right: auto;
-  padding: 0 16px;
-  font-size: 0.95rem;
+.table-tool:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
-.table-zoom {
-  min-width: 3.5em;
-  color: var(--text-muted);
+.table-tool-text {
+  flex-shrink: 0;
+  padding: 0 8px;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.table-fit {
+  margin-left: auto;
+}
+
+/* Sehr schmale Handys: Zoomen geht mit zwei Fingern, der Platz reicht nicht für alles */
+@media (max-width: 349px) {
+  .table-zoom {
+    display: none;
+  }
+}
+
+.table-menu-button {
+  flex-shrink: 0;
+  width: 40px;
+  height: var(--touch);
+  margin-right: -8px;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 1.5rem;
+  cursor: pointer;
+}
+
+.table-menu {
+  padding: 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.table-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--accent);
   font-size: 0.9rem;
-  text-align: center;
+}
+
+.table-notice .table-tool {
+  flex-shrink: 0;
+  padding: 0 12px;
+  font-size: 0.9rem;
+}
+
+.table-save-error {
+  margin: 0;
+  padding: 0 12px;
+}
+
+/* Verschobene Karten und Stapel rutschen kurz an ihren Platz, die gezogene folgt sofort */
+.table-card {
+  transition: left 0.15s, top 0.15s;
+  -webkit-touch-callout: none;
+}
+
+.table-card.is-dragged {
+  transition: none;
+  box-shadow: 0 0 0 4px var(--accent), 0 16px 32px rgba(0, 0, 0, 0.8);
+  cursor: grabbing;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .table-card {
+    transition: none;
+  }
 }
 
 /* Handy im Querformat: Die Höhe ist knapp. Der Tisch nimmt den ganzen Bildschirm (zurück per ←),

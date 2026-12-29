@@ -10,6 +10,7 @@
 
 import { normalizeDeckCards } from './decks.js';
 import { normalizeMatches, normalizeSnapshot, normalizeKind, normalizePrice } from './diary.js';
+import { normalizeTableCards, normalizeTableLabels } from './table.js';
 import { compareText } from './sort.js';
 
 // Höchste erlaubte Anzahl pro Sammlungseintrag (wie in der Datenbank)
@@ -117,6 +118,23 @@ export const DIARY_TABLE = {
       source_id: row.source_id ?? null,      // Kauf / Herkunft (Quelle), null = keine
       placement: row.placement ?? '',
       note: row.note ?? '',
+      created_at: normalizeTime(row.created_at),
+      updated_at: normalizeTime(row.updated_at),
+    };
+  },
+};
+
+// Tische für den Deckbau (supabase/008_deck_tables.sql). deck_id darf auf ein gelöschtes Deck zeigen.
+export const TABLES_TABLE = {
+  fields: ['id', 'user_id', 'name', 'deck_id', 'cards', 'labels', 'created_at', 'updated_at'],
+  normalize(row) {
+    return {
+      id: row.id,
+      user_id: row.user_id,
+      name: row.name ?? '',
+      deck_id: row.deck_id ?? null,
+      cards: normalizeTableCards(row.cards),
+      labels: normalizeTableLabels(row.labels),
       created_at: normalizeTime(row.created_at),
       updated_at: normalizeTime(row.updated_at),
     };
@@ -333,6 +351,16 @@ export function planLocalDeckUpload(localDecks, userId, now, newId) {
     put.push(markChanged({ ...deck, id, user_id: userId, deleted: false, local_rev: 0 }, now));
   }
   return { put, removeIds: localDecks.map((deck) => deck.id), idMap };
+}
+
+// Plan für "Lokale Tische hochladen": wie Decks, der Deck-Verweis bekommt die neue Deck-ID.
+// Liefert { put, removeIds }.
+export function planLocalTableUpload(localTables, userId, now, newId, deckIdMap = new Map()) {
+  const { put, removeIds } = planLocalDeckUpload(localTables, userId, now, newId);
+  return {
+    put: put.map((table) => ({ ...table, deck_id: deckIdMap.get(table.deck_id) ?? table.deck_id })),
+    removeIds,
+  };
 }
 
 // Plan für "Lokales Tagebuch hochladen": Einträge ohne Konto bekommen den Nutzer und neue IDs,

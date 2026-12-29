@@ -260,3 +260,19 @@ export async function fetchDiary(userId) {
 
 export const upsertDiaryRows = (rows) => upsertRows('diary_entries', rows, DIARY_UPSERT_CHUNK);
 export const deleteDiaryRows = (ids) => deleteRows('diary_entries', ids);
+
+// ===== Tische (Deckbau) =====
+
+const TABLE_COLUMNS = 'id,user_id,name,deck_id,cards,labels,created_at,updated_at';
+const TABLE_UPSERT_CHUNK = 20;   // wie Decks: bis zu 64 KB pro Zeile
+
+// Alle Tische eines Nutzers (die Datenbank liefert nur die eigenen).
+export async function fetchTables(userId) {
+  await ensureSession();
+  return fetchAllPages((from, to) => getSupabase()
+    .from('deck_tables').select(TABLE_COLUMNS).eq('user_id', userId)
+    .order('id').range(from, to));
+}
+
+export const upsertTableRows = (rows) => upsertRows('deck_tables', rows, TABLE_UPSERT_CHUNK);
+export const deleteTableRows = (ids) => deleteRows('deck_tables', ids);

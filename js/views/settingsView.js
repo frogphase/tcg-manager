@@ -211,6 +211,14 @@ function buildConfirmText(preview) {
   } else if (preview.currentDiaryCount > 0) {
     lines.push('', 'Das Backup enthält kein Tagebuch. Dein Tagebuch bleibt, wie es ist.');
   }
+  // Tische: ab Backup-Version 6 dabei, sonst bleiben sie
+  if (preview.tables !== null) {
+    lines.push('', `Deine Tische (${formatNumber(preview.currentTableCount)}) werden durch die ` +
+      `${formatNumber(preview.tables.length)} aus dem Backup ersetzt.`);
+  }
+  if (preview.invalidTableCount > 0) {
+    lines.push('', `${formatNumber(preview.invalidTableCount)} fehlerhafte Tische werden übersprungen.`);
+  }
   if (preview.invalidDiaryCount > 0) {
     lines.push('', `${formatNumber(preview.invalidDiaryCount)} fehlerhafte Tagebuch-Einträge werden übersprungen.`);
   }
@@ -279,6 +287,7 @@ async function handleFileSelected(event) {
     window.dispatchEvent(new CustomEvent('sources-changed', { detail: { source: 'backup' } }));
     window.dispatchEvent(new CustomEvent('card-tags-changed', { detail: { source: 'backup' } }));
     window.dispatchEvent(new CustomEvent('diary-changed', { detail: { source: 'backup' } }));
+    window.dispatchEvent(new CustomEvent('tables-changed', { detail: { source: 'backup' } }));
   } catch (error) {
     console.error('Import der Sammlung fehlgeschlagen:', error);
     showMessage(messageEl, `${error.message} Nichts wurde geändert.`, 'error');

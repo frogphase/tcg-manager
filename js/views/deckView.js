@@ -10,7 +10,7 @@
 
 import {
   getDecks, getDeck, createDeck, updateDeck, deleteDeck,
-  getAllCards, getAllPrintings, getCollection,
+  getAllCards, getAllPrintings, getCollection, getTables,
 } from '../storage.js';
 import { sortDecks, isDeckable, ownedCardCounts, DECK_SECTIONS, SECTION_LABELS } from '../logic/decks.js';
 import { parseDeckText, buildNameIndex, resolveDeckLines } from '../logic/deckImport.js';
@@ -132,9 +132,10 @@ async function showDeckList() {
   try {
     // Erst warten, bis Änderungen gespeichert sind, damit die Liste sie schon zeigt
     await saveChain;
-    const [decks, data] = await Promise.all([getDecks(), loadCardData()]);
+    const [decks, tables, data] = await Promise.all([getDecks(), getTables(), loadCardData()]);
     if (token !== loadToken) return;
     renderDeckList(decks, data.cardsById);
+    renderTableList(tables);
   } catch (error) {
     if (token !== loadToken) return;
     console.error('Decks konnten nicht geladen werden:', error);
@@ -156,6 +157,24 @@ function renderDeckList(decks, byId) {
   }
   el('deck-list').replaceChildren(...sortDecks(decks).map((deck) =>
     deckListItem(deck, byId, `#decks/${encodeURIComponent(deck.id)}`)));
+}
+
+// Liste der gespeicherten Tische, zuletzt benutzte zuerst (siehe tableView.js)
+function renderTableList(tables) {
+  el('deck-tables').hidden = tables.length === 0;
+  const latestFirst = [...tables].sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
+  el('table-list').replaceChildren(...latestFirst.map((table) => {
+    const count = table.cards.reduce((sum, c) => sum + c.quantity, 0);
+    const changed = new Date(table.updated_at).toLocaleDateString('de-DE');
+    const link = make('a', 'deck-link');
+    link.href = `#tisch/${encodeURIComponent(table.id)}`;
+    link.append(
+      make('span', 'deck-name', table.name),
+      make('span', 'deck-counts', `${count} ${count === 1 ? 'Karte' : 'Karten'} · zuletzt am ${changed}`));
+    const item = make('li', 'deck-item');
+    item.append(link);
+    return item;
+  }));
 }
 
 async function handleCreate(event) {
@@ -458,6 +477,7 @@ export function initDeckView() {
 
   // Decks von außen geändert (Abgleich, Anmeldung, Hochladen) → neu anzeigen, falls sichtbar
   window.addEventListener('decks-changed', refreshVisible);
+  window.addEventListener('tables-changed', refreshVisible);
 
   // Sammlung geändert (andere Ansicht, Abgleich, Anmeldung) → "besitze"/"fehlt" neu berechnen
   window.addEventListener('collection-changed', () => {

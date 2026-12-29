@@ -251,6 +251,12 @@
 
         <p id="decks-status" class="list-status" role="status"></p>
         <ul id="deck-list" class="deck-list"></ul>
+
+        <!-- Gespeicherte Tische (Arbeitsflächen), nur sichtbar, wenn es welche gibt -->
+        <div id="deck-tables" hidden>
+          <h2 class="friend-section-title">Tische</h2>
+          <ul id="table-list" class="deck-list"></ul>
+        </div>
       </div>
 
       <!-- Ein einzelnes Deck: Kopf mit Regelprüfung und vier Reiter (Karten, Hinzufügen, Fehlt mir, Statistik) -->
@@ -268,7 +274,7 @@
             <ul id="deck-problems" class="problem-list"></ul>
           </details>
           <!-- Öffnet die Ansicht "Tisch" (#tisch/deck/<id>), Adresse setzt deckView.js -->
-          <a id="deck-table-link" class="button button-secondary panel-link" href="#decks">Auf dem Tisch ansehen</a>
+          <a id="deck-table-link" class="button button-secondary panel-link" href="#decks">Auf den Tisch legen</a>
           <!-- Fehler beim Speichern einer Kartenänderung -->
           <p id="deck-save-error" class="error" role="alert"></p>
 
@@ -340,7 +346,7 @@
       </div>
     </section>
 
-    <!-- Tisch: alle Karten eines Decks als Bilder, füllt den Platz zwischen Kopfzeile und Leiste unten.
+    <!-- Tisch: Karten als Bilder zum Verschieben, füllt den Platz zwischen Kopfzeile und Leiste unten.
          Inhalt baut tableView.js -->
     <section id="view-tisch" class="table-view" data-title="Tisch" hidden>
       <div class="table-head">
@@ -350,16 +356,33 @@
           <p id="table-counts" class="table-counts"></p>
         </div>
         <div id="table-curve" class="table-curve" role="img" hidden></div>
+        <button type="button" id="table-menu-button" class="table-menu-button" aria-label="Tisch umbenennen oder löschen" hidden>⋯</button>
       </div>
+      <!-- Umbenennen und Löschen, klappt unter dem Kopf auf -->
+      <div id="table-menu" class="table-menu" hidden>
+        <form id="table-rename-form" class="inline-form">
+          <input type="text" id="table-name-input" maxlength="60" required autocomplete="off" aria-label="Name des Tisches">
+          <button type="submit" class="button">Umbenennen</button>
+        </form>
+        <button type="button" id="table-delete" class="button button-danger">Tisch löschen</button>
+        <p id="table-menu-message" class="message" role="status"></p>
+      </div>
+      <!-- Nur sichtbar, wenn das Deck inzwischen andere Karten hat als der Tisch -->
+      <div id="table-deck-changed" class="table-notice" hidden>
+        <span>Das Deck hat inzwischen andere Karten.</span>
+        <button type="button" id="table-take-deck" class="table-tool">Übernehmen</button>
+      </div>
+      <p id="table-save-error" class="error table-save-error" role="alert"></p>
       <div id="table-area" class="table-area">
         <div id="table-world" class="table-world"></div>
       </div>
       <p id="table-status" class="list-status table-status" role="status" hidden></p>
       <div class="table-tools">
-        <button type="button" id="table-fit" class="table-tool table-fit">Alles zeigen</button>
-        <button type="button" id="table-zoom-out" class="table-tool" aria-label="Kleiner">−</button>
-        <span id="table-zoom" class="table-zoom">100 %</span>
-        <button type="button" id="table-zoom-in" class="table-tool" aria-label="Größer">+</button>
+        <button type="button" id="table-sort" class="table-tool table-tool-text" disabled>Sortieren</button>
+        <button type="button" id="table-undo" class="table-tool" aria-label="Rückgängig" title="Rückgängig" disabled>↶</button>
+        <button type="button" id="table-fit" class="table-tool table-tool-text table-fit">Alles zeigen</button>
+        <button type="button" id="table-zoom-out" class="table-tool table-zoom" aria-label="Kleiner">−</button>
+        <button type="button" id="table-zoom-in" class="table-tool table-zoom" aria-label="Größer">+</button>
       </div>
     </section>
 

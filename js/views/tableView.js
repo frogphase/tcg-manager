@@ -1,31 +1,53 @@
-// tableView.js – Ansicht "Tisch" (#tisch/deck/<Deck-ID>): alle Karten eines Decks als Bilder auf
-// einen Blick, sortiert nach Minions (nach Kosten), anderen Spells und Sites.
-// Mit dem Finger verschieben, mit zwei Fingern (oder Mausrad, − / +) zoomen, Antippen zeigt groß.
-// Diese Ansicht liest nur, sie ändert am Deck nichts. Wo welche Karte liegt, rechnet logic/table.js.
+// tableView.js – Ansicht "Tisch": Karten als Bilder auf einen Blick und zum Verschieben.
+// - #tisch/deck/<Deck-ID>  der Tisch zu diesem Deck. Gibt es noch keinen, liegt das Deck sortiert da;
+//                          gespeichert wird erst, wenn man die erste Karte verschiebt.
+// - #tisch/<Tisch-ID>      ein gespeicherter Tisch
+// Karte ziehen = Karte verschieben, daneben ziehen = Tisch verschieben, zwei Finger = zoomen,
+// antippen = groß ansehen. Das Deck selbst ändert sich dabei nicht.
+// Wo welche Karte liegt, rechnet logic/table.js; gespeichert wird über storage.js.
 
-import { getDeck, getAllCards, getAllPrintings, getCollection } from '../storage.js';
+import {
+  getDeck, getAllCards, getAllPrintings, getCollection,
+  getTables, getTable, createTable, updateTable, deleteTable,
+} from '../storage.js';
 import { ownedCardCounts, copiesInDeck } from '../logic/decks.js';
 import { displayPrinting } from '../logic/sets.js';
 import { sortPrintings } from '../logic/sort.js';
 import { costCurve } from '../logic/deckStats.js';
-import { sortedTable, fitView, zoomAt, keepInReach } from '../logic/table.js';
+import {
+  sortedTable, tableItems, labelTexts, tableBounds, moveTableCard, groupTableCards,
+  sameCards, applyDeckToTable, fitView, zoomAt, keepInReach, GRID,
+} from '../logic/table.js';
 import { imageUrl } from '../cardImages.js';
 import { make } from './cardList.js';
+import { showMessage } from './ui.js';
 import { openImageViewer } from './imageViewer.js';
 
 const TAP_TOLERANCE = 8;     // so viele Pixel darf der Finger wackeln, ohne dass es als Ziehen zählt
 const NEAR_FROM = 0.55;      // ab diesem Zoom sind Kartennamen lesbar → kleine Marken unter dem Namen
 const SHARP_FROM = 1.3;      // ab so vielen echten Pixeln pro Tisch-Pixel das schärfere Bild laden
+const EDGE = 36;             // so nah am Rand schiebt eine gezogene Karte den Tisch weiter
+const MAX_UNDO = 50;
 
 const el = (id) => document.getElementById(id);
 
-let deckId = null;           // welches Deck liegt auf dem Tisch?
+let route = null;            // was ist geöffnet? { deckId } oder { tableId }
 let loadToken = 0;           // gegen veraltete Antworten, wie in deckView.js
-let data = null;             // { deck, cardsById, printingsByCard, quantities, owned }
-let table = null;            // Ergebnis von sortedTable
-let tableScreen = null;      // für welche Flächengröße { width, height } table berechnet ist
+let data = null;             // { deck (oder null), cardsById, printingsByCard, quantities, owned }
+let table = null;            // { id (null = noch nicht gespeichert), name, deck_id, cards, labels }
+let items = [];              // table.cards mit Größe und Kartendaten, gleiche Reihenfolge
+let buttons = [];            // das Element zu jeder Karte, gleiche Reihenfolge
+let bounds = null;           // Rechteck, in dem alles liegt
+let undoStack = [];          // frühere Stände { cards, labels }
+let sortedFor = null;        // Flächengröße, für die ein ungespeicherter Tisch sortiert ist
 let view = null;             // Ausschnitt { scale, x, y }
 let isFitted = true;         // zeigt der Ausschnitt gerade "alles"? Dann bei neuer Größe neu einpassen
+
+// Speichern der Reihe nach, wie in deckView.js
+let saveChain = Promise.resolve();
+let pendingSaves = 0;
+let changeCount = 0;         // zählt Änderungen: Ein vorher begonnenes Laden wäre veraltet
+let reloadWhenIdle = false;
 
 // ===== Daten laden =====
 
@@ -36,17 +58,37 @@ function setStatus(text, isError = false) {
   status.hidden = !text;
 }
 
+// Der zuletzt benutzte Tisch zu einem Deck oder null
+async function findTableOfDeck(deckId) {
+  return (await getTables())
+    .filter((t) => t.deck_id === deckId)
+    .sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)))[0] ?? null;
+}
+
 async function load() {
+  // Gerade wird etwas gezogen oder gespeichert: erst danach neu laden
+  if (pendingSaves > 0 || drag) {
+    reloadWhenIdle = true;
+    return;
+  }
   const token = ++loadToken;
+  const changesBefore = changeCount;
   try {
+    const saved = route.tableId ? await getTable(route.tableId) : await findTableOfDeck(route.deckId);
+    const deckId = saved ? saved.deck_id : route.deckId;
     const [deck, cards, printings, collection] = await Promise.all([
-      getDeck(deckId), getAllCards(), getAllPrintings(), getCollection(),
+      deckId ? getDeck(deckId) : null, getAllCards(), getAllPrintings(), getCollection(),
     ]);
     if (token !== loadToken) return;
+    if (changesBefore !== changeCount) {
+      reloadWhenIdle = true;
+      if (pendingSaves === 0 && !drag) reloadIfWaiting();
+      return;
+    }
 
-    if (!deck) {
+    if (!saved && !deck) {
       clearTable();
-      setStatus('Dieses Deck gibt es nicht (mehr).');
+      setStatus(route.tableId ? 'Diesen Tisch gibt es nicht (mehr).' : 'Dieses Deck gibt es nicht (mehr).');
       return;
     }
     const printingsByCard = new Map();
@@ -66,6 +108,18 @@ async function load() {
       quantities,
       owned: ownedCardCounts(collection, printings),
     };
+
+    if (saved) {
+      // Auf einem anderen Gerät geändert: Die Schritte zum Rückgängigmachen passen nicht mehr
+      const changed = !table || table.id !== saved.id || JSON.stringify([table.cards, table.labels]) !==
+        JSON.stringify([saved.cards, saved.labels]);
+      if (changed) undoStack = [];
+      table = { id: saved.id, name: saved.name, deck_id: saved.deck_id, cards: saved.cards, labels: saved.labels };
+    } else {
+      undoStack = [];
+      table = { id: null, name: deck.name, deck_id: deck.id, cards: [], labels: [] };
+      sortFresh();
+    }
     render();
   } catch (error) {
     if (token !== loadToken) return;
@@ -75,28 +129,145 @@ async function load() {
   }
 }
 
+function reloadIfWaiting() {
+  if (!reloadWhenIdle) return;
+  reloadWhenIdle = false;
+  if (route && !el('view-tisch').hidden) load();
+}
+
 function clearTable() {
   data = null;
   table = null;
+  items = [];
+  buttons = [];
   view = null;
+  drag = null;
+  undoStack = [];
   el('table-name').textContent = '';
   el('table-counts').textContent = '';
   el('table-curve').replaceChildren();
   el('table-world').replaceChildren();
+  el('table-menu').hidden = true;
+  el('table-menu-button').hidden = true;
+  el('table-deck-changed').hidden = true;
+  el('table-sort').disabled = true;
+  el('table-undo').disabled = true;
+}
+
+// Ein noch nicht gespeicherter Tisch: Deck passend zur Fläche sortiert hinlegen
+function sortFresh() {
+  sortedFor = screenSize();
+  Object.assign(table, sortedTable(data.deck.cards, data.cardsById, sortedFor));
+}
+
+// ===== Ändern und speichern =====
+
+function save(changes) {
+  const target = table;
+  pendingSaves++;
+  changeCount++;
+  const result = saveChain.then(async () => {
+    if (target.id) return updateTable(target.id, changes);
+    const created = await createTable({ ...target, ...changes });
+    target.id = created.id;
+    if (table === target) {
+      route = { tableId: created.id };
+      // Adresse anpassen, ohne die Ansicht neu zu laden
+      history.replaceState(history.state, '', `#tisch/${encodeURIComponent(created.id)}`);
+      el('table-menu-button').hidden = false;
+    }
+    return created;
+  });
+  saveChain = result.catch(() => {}).finally(() => {
+    pendingSaves--;
+    if (pendingSaves === 0 && !drag) reloadIfWaiting();
+  });
+  return result;
+}
+
+// Neuer Stand der Karten (verschoben, sortiert …): sofort zeigen, dann speichern
+function commit(next, { canUndo = true } = {}) {
+  if (canUndo) {
+    undoStack.push({ cards: table.cards, labels: table.labels });
+    if (undoStack.length > MAX_UNDO) undoStack.shift();
+  }
+  const sameContent = next.cards.length === table.cards.length && next.cards.every((c, i) =>
+    c.card_id === table.cards[i].card_id && c.quantity === table.cards[i].quantity);
+  table.cards = next.cards;
+  table.labels = next.labels;
+  if (sameContent) refreshPositions();
+  else render();
+
+  save({ cards: next.cards, labels: next.labels })
+    .then(() => { el('table-save-error').textContent = ''; })
+    .catch((error) => {
+      console.error('Tisch konnte nicht gespeichert werden:', error);
+      el('table-save-error').textContent = `Speichern fehlgeschlagen: ${error.message}`;
+    });
+}
+
+function handleSort() {
+  if (!table) return;
+  commit(sortedTable(table.cards, data.cardsById, screenSize()));
+  showAll();
+}
+
+function handleUndo() {
+  const previous = undoStack.pop();
+  if (previous) commit(previous, { canUndo: false });
+}
+
+function handleTakeDeck() {
+  if (!data?.deck || !table) return;
+  commit({ cards: applyDeckToTable(table.cards, data.deck.cards, data.cardsById), labels: table.labels });
+  showAll();
+}
+
+async function handleRename(event) {
+  event.preventDefault();
+  if (!table) return;
+  const target = table;
+  const message = el('table-menu-message');
+  try {
+    const saved = await save({ name: el('table-name-input').value });
+    target.name = saved.name;
+    if (table === target) {
+      el('table-name').textContent = saved.name;
+      el('table-name-input').value = saved.name;
+      showMessage(message, 'Gespeichert.', 'success');
+    }
+  } catch (error) {
+    showMessage(message, error.message, 'error');
+  }
+}
+
+async function handleDelete() {
+  if (!table?.id) return;
+  const { id, name } = table;
+  if (!window.confirm(`Tisch „${name}“ wirklich löschen?\n\nDein Deck bleibt erhalten.`)) return;
+  try {
+    await saveChain;
+    await deleteTable(id);
+    location.replace(el('table-back').getAttribute('href'));
+  } catch (error) {
+    console.error('Tisch konnte nicht gelöscht werden:', error);
+    showMessage(el('table-menu-message'), `Löschen fehlgeschlagen: ${error.message}`, 'error');
+  }
 }
 
 // ===== Kopf: Zähler und kleine Kostenkurve =====
 
 function renderHead() {
-  const { deck, cardsById } = data;
-  const { counts } = table;
-  el('table-name').textContent = deck.name;
+  const { cardsById, deck } = data;
+  const { counts } = groupTableCards(table.cards, cardsById);
+  el('table-name').textContent = table.name;
+  el('table-back').href = deck ? `#decks/${encodeURIComponent(deck.id)}` : '#decks';
   const parts = [`${counts.minions} Minions`, `${counts.spells} andere Spells`, `${counts.sites} Sites`];
   if (counts.avatar !== 1) parts.push(counts.avatar === 0 ? 'kein Avatar' : `${counts.avatar} Avatare`);
   if (counts.collection > 0) parts.push(`${counts.collection} Collection`);
   el('table-counts').textContent = parts.join(' · ');
 
-  const { buckets, total } = costCurve(deck.cards, cardsById);
+  const { buckets, total } = costCurve(table.cards, cardsById);
   const chart = el('table-curve');
   chart.hidden = total === 0;
   chart.setAttribute('aria-label', 'Karten pro Kosten: ' + buckets.map((b) => `${b.label}: ${b.count}`).join(', '));
@@ -111,23 +282,26 @@ function renderHead() {
     column.append(area, make('span', 'table-curve-label', bucket.label));
     return column;
   }));
+
+  el('table-menu-button').hidden = !table.id;
+  if (el('table-menu').hidden) el('table-name-input').value = table.name;
+  el('table-deck-changed').hidden = !deck || sameCards(table.cards, deck.cards);
 }
 
 // ===== Karten =====
 
-function renderCard(item) {
+function renderCard(item, index) {
   const name = item.card?.name ?? 'Unbekannte Karte';
   const printing = displayPrinting(
     { printings: data.printingsByCard.get(item.card_id) ?? [] }, data.quantities);
   const missing = Math.max(0,
-    copiesInDeck(data.deck.cards, item.card_id) - (data.owned.get(item.card_id) ?? 0));
+    copiesInDeck(table.cards, item.card_id) - (data.owned.get(item.card_id) ?? 0));
 
   const button = make('button', 'table-card');
   button.type = 'button';
   button.setAttribute('aria-label',
-    `${item.quantity}× ${name}${missing > 0 ? `, fehlt ${missing}` : ''}: Bild ansehen`);
-  button.style.left = `${item.x}px`;
-  button.style.top = `${item.y}px`;
+    `${item.quantity}× ${name}${missing > 0 ? `, fehlt ${missing}` : ''}: Bild ansehen, Pfeiltasten verschieben`);
+  button.dataset.index = index;
   button.style.width = `${item.width}px`;
   button.style.height = `${item.height}px`;
 
@@ -152,8 +326,8 @@ function renderCard(item) {
     });
     img.src = smallUrl;
     button.append(img);
-    item.sharpen = () => {
-      item.sharpen = null;
+    button.sharpen = () => {
+      button.sharpen = null;
       img.src = imageUrl(printing, 'normal');
     };
   }
@@ -181,38 +355,60 @@ const screenSize = () => {
   return { width: area.clientWidth, height: area.clientHeight };
 };
 
-function render() {
-  tableScreen = screenSize();
-  table = sortedTable(data.deck.cards, data.cardsById, tableScreen);
-  renderHead();
-  el('table-world').replaceChildren(...table.labels.map(renderLabel), ...table.items.map(renderCard));
+// Weiter unten liegende Karten kommen nach vorn. So bleibt in jedem Stapel der Name sichtbar,
+// egal in welcher Reihenfolge man die Karten hingelegt hat.
+function placeButton(button, x, y) {
+  button.style.left = `${x}px`;
+  button.style.top = `${y}px`;
+  button.style.zIndex = Math.round(y) + 200000;
+}
 
-  if (table.items.length === 0) setStatus('Noch keine Karten im Deck.');
+// Alles neu aufbauen (andere Karten oder Anzahlen)
+function render() {
+  items = tableItems(table.cards, data.cardsById);
+  buttons = items.map(renderCard);
+  el('table-world').replaceChildren(...buttons);
+  el('table-sort').disabled = items.length === 0;
+
+  if (items.length === 0) setStatus('Noch keine Karten auf dem Tisch.');
   else if (data.cardsById.size === 0) setStatus('Es fehlen die Kartendaten. Lade sie in den Optionen.');
   else setStatus('');
 
+  refreshPositions();
   if (isFitted || !view) showAll();
   else setView(view);   // Abgleich im Hintergrund: Ausschnitt behalten
+}
+
+// Nur Positionen, Beschriftungen und Zahlen erneuern; die Bilder bleiben stehen (kein Flackern)
+function refreshPositions() {
+  items = tableItems(table.cards, data.cardsById);
+  items.forEach((item, index) => placeButton(buttons[index], item.x, item.y));
+  const labels = labelTexts(table.labels, items);
+  el('table-world').querySelectorAll('.table-label').forEach((label) => label.remove());
+  el('table-world').prepend(...labels.map(renderLabel));
+  bounds = tableBounds(items, labels);
+  el('table-undo').disabled = undoStack.length === 0;
+  renderHead();
 }
 
 // ===== Ausschnitt =====
 
 function setView(next) {
-  view = keepInReach(next, table, screenSize());
-  el('table-world').style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
-  el('table-world').classList.toggle('is-near', view.scale >= NEAR_FROM);
-  el('table-zoom').textContent = `${Math.round(view.scale * 100)} %`;
+  view = keepInReach(next, bounds, screenSize());
+  const world = el('table-world');
+  world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
+  world.classList.toggle('is-near', view.scale >= NEAR_FROM);
   scheduleSharpen();
 }
 
 function showAll() {
   if (!table) return;
   isFitted = true;
-  setView(fitView(table, screenSize()));
+  setView(fitView(bounds, screenSize()));
 }
 
 function zoomBy(factor, x, y) {
-  if (!table) return;
+  if (!table || drag) return;
   isFitted = false;
   setView(zoomAt(view, factor, x, y));
 }
@@ -229,36 +425,46 @@ function scheduleSharpen() {
   clearTimeout(sharpenTimer);
   if (view.scale * window.devicePixelRatio < SHARP_FROM) return;
   sharpenTimer = setTimeout(() => {
-    if (!table || el('view-tisch').hidden) return;
+    if (!items.length || el('view-tisch').hidden) return;
     const screen = screenSize();
-    for (const item of table.items) {
+    for (const [index, item] of items.entries()) {
       const left = item.x * view.scale + view.x;
       const top = item.y * view.scale + view.y;
       const visible = left < screen.width && top < screen.height &&
         left + item.width * view.scale > 0 && top + item.height * view.scale > 0;
-      if (visible) item.sharpen?.();
+      if (visible) buttons[index].sharpen?.();
     }
   }, 250);
 }
 
 // ===== Finger und Maus =====
 // Pointer-Events melden Finger, Maus und Stift auf dieselbe Weise. pointers merkt sich, wo die
-// aufgesetzten Finger gerade sind: einer verschiebt den Tisch, zwei zoomen (und verschieben).
+// aufgesetzten Finger gerade sind: Einer verschiebt eine Karte (oder daneben den Tisch), zwei zoomen.
 
 const pointers = new Map();
 let startPoint = null;       // wo der erste Finger aufgesetzt hat
+let startIndex = null;       // auf welcher Karte (Stelle in items), null = daneben
 let isDragging = false;      // hat sich der Finger weit genug bewegt?
+let drag = null;             // gezogene Karte: { index, grabX, grabY (Griffpunkt auf der Karte), point }
+let edgeFrame = null;
 
 function localPoint(event) {
   const box = el('table-area').getBoundingClientRect();
   return { x: event.clientX - box.left, y: event.clientY - box.top };
 }
 
+const toTable = (point) => ({ x: (point.x - view.x) / view.scale, y: (point.y - view.y) / view.scale });
+
 function handlePointerDown(event) {
   if (!table || (event.pointerType === 'mouse' && event.button !== 0)) return;
   if (pointers.size === 0) {
     startPoint = localPoint(event);
+    const button = event.target.closest('.table-card');
+    startIndex = button ? Number(button.dataset.index) : null;
     isDragging = false;
+  } else {
+    cancelDrag();            // zweiter Finger: doch zoomen, die Karte bleibt, wo sie war
+    startIndex = null;
   }
   if (pointers.size < 2) pointers.set(event.pointerId, localPoint(event));
 }
@@ -276,11 +482,18 @@ function handlePointerMove(event) {
     const moved = Math.hypot(point.x - startPoint.x, point.y - startPoint.y);
     if (pointers.size === 1 && moved < TAP_TOLERANCE) return;
     isDragging = true;
+    if (pointers.size === 1 && startIndex !== null && items[startIndex]) startDrag();
   }
   // Ab jetzt gehören alle Bewegungen dieses Fingers dem Tisch, auch außerhalb der Fläche
   const area = el('table-area');
   if (!area.hasPointerCapture(event.pointerId)) area.setPointerCapture(event.pointerId);
 
+  if (drag) {
+    pointers.set(event.pointerId, point);
+    drag.point = point;
+    updateDrag();
+    return;
+  }
   const before = fingers();
   pointers.set(event.pointerId, point);
   const after = fingers();
@@ -292,8 +505,72 @@ function handlePointerMove(event) {
   setView(next);
 }
 
-function handlePointerEnd(event) {
-  pointers.delete(event.pointerId);
+function handlePointerUp(event) {
+  if (!pointers.delete(event.pointerId) || !drag) return;
+  const { index } = drag;
+  const { x, y } = dragPosition();
+  stopDrag();
+  commit({ cards: moveTableCard(items, index, x, y), labels: table.labels });
+}
+
+// Der Browser hat abgebrochen (z. B. Anruf): Karte zurücklegen
+function handlePointerCancel(event) {
+  if (pointers.delete(event.pointerId)) cancelDrag();
+}
+
+// ----- Karte ziehen -----
+
+function startDrag() {
+  const item = items[startIndex];
+  const grabbed = toTable(startPoint);
+  drag = { index: startIndex, grabX: grabbed.x - item.x, grabY: grabbed.y - item.y, point: startPoint };
+  buttons[startIndex].classList.add('is-dragged');
+  edgeFrame = requestAnimationFrame(pushAtEdge);
+}
+
+function dragPosition() {
+  const { x, y } = toTable(drag.point);
+  return { x: x - drag.grabX, y: y - drag.grabY };
+}
+
+function updateDrag() {
+  const { x, y } = dragPosition();
+  const button = buttons[drag.index];
+  placeButton(button, x, y);
+  button.style.zIndex = 999999;
+}
+
+// Karte am Rand der Fläche festgehalten: Tisch langsam weiterschieben (nur wenn dort noch etwas
+// liegt oder man herangezoomt hat, sonst würde "alles zeigen" bei jedem Zug am Rand verrutschen)
+function pushAtEdge() {
+  if (!drag) return;
+  const screen = screenSize();
+  const push = (value, size) => {
+    if (value < EDGE) return Math.min(EDGE, EDGE - value) / 4;
+    if (value > size - EDGE) return -Math.min(EDGE, value - (size - EDGE)) / 4;
+    return 0;
+  };
+  const dx = push(drag.point.x, screen.width);
+  const dy = push(drag.point.y, screen.height);
+  if (!isFitted && (dx !== 0 || dy !== 0)) {
+    setView({ ...view, x: view.x + dx, y: view.y + dy });
+    updateDrag();
+  }
+  edgeFrame = requestAnimationFrame(pushAtEdge);
+}
+
+function stopDrag() {
+  cancelAnimationFrame(edgeFrame);
+  buttons[drag.index]?.classList.remove('is-dragged');
+  drag = null;
+}
+
+function cancelDrag() {
+  if (!drag) return;
+  const { index } = drag;
+  stopDrag();
+  placeButton(buttons[index], items[index].x, items[index].y);
+  reloadIfWaiting();
 }
 
 // Nach dem Ziehen meldet der Browser manchmal noch ein "click" → soll kein Bild öffnen.
@@ -314,25 +591,45 @@ function handleWheel(event) {
   zoomBy(Math.exp(-delta * 0.0015), x, y);
 }
 
+const ARROWS = { ArrowLeft: [-2, 0], ArrowRight: [2, 0], ArrowUp: [0, -2], ArrowDown: [0, 2] };
+
+function handleKeyDown(event) {
+  const step = ARROWS[event.key];
+  const button = event.target.closest('.table-card');
+  if (!step || !button || !table || drag) return;
+  event.preventDefault();
+  const index = Number(button.dataset.index);
+  // Weit genug, dass die Karte nicht gleich wieder in ihre alte Spalte einrastet
+  const { x, y } = items[index];
+  commit({
+    cards: moveTableCard(items, index, x + step[0] * 1.5 * GRID, y + step[1] * 1.5 * GRID),
+    labels: table.labels,
+  });
+}
+
 // ===== Schnittstelle zu app.js =====
 
-// Adresse: #tisch/deck/<Deck-ID>
-export function showTableView(kind, id) {
+// Adresse: #tisch/deck/<Deck-ID> oder #tisch/<Tisch-ID>
+export function showTableView(param, sub) {
   pointers.clear();
-  if (kind !== 'deck' || !id) {
-    deckId = null;
+  if (drag) stopDrag();
+  const next = param === 'deck' ? (sub ? { deckId: sub } : null) : (param ? { tableId: param } : null);
+  el('table-save-error').textContent = '';
+  el('table-menu').hidden = true;
+  if (!next) {
+    route = null;
     loadToken++;
     clearTable();
     el('table-back').href = '#decks';
-    setStatus('Öffne ein Deck und tippe dort auf „Auf dem Tisch ansehen“.');
+    setStatus('Öffne ein Deck und tippe dort auf „Auf den Tisch legen“.');
     return;
   }
-  el('table-back').href = `#decks/${encodeURIComponent(id)}`;
-  if (id !== deckId) {
-    deckId = id;
+  if (next.deckId !== route?.deckId || next.tableId !== route?.tableId) {
     clearTable();
+    el('table-back').href = next.deckId ? `#decks/${encodeURIComponent(next.deckId)}` : '#decks';
     setStatus('Tisch wird gedeckt …');
   }
+  route = next;
   isFitted = true;
   load();
 }
@@ -341,12 +638,15 @@ export function initTableView() {
   const area = el('table-area');
   area.addEventListener('pointerdown', handlePointerDown);
   area.addEventListener('pointermove', handlePointerMove);
-  area.addEventListener('pointerup', handlePointerEnd);
-  area.addEventListener('pointercancel', handlePointerEnd);
+  area.addEventListener('pointerup', handlePointerUp);
+  area.addEventListener('pointercancel', handlePointerCancel);
   // Finger/Maus ohne Ziehen aus der Fläche heraus: sonst bliebe er für immer "aufgesetzt"
-  area.addEventListener('pointerleave', handlePointerEnd);
+  area.addEventListener('pointerleave', handlePointerCancel);
   area.addEventListener('click', handleClickCapture, true);
   area.addEventListener('wheel', handleWheel, { passive: false });
+  area.addEventListener('keydown', handleKeyDown);
+  // Langes Drücken auf ein Bild: nicht das Menü des Browsers öffnen, sonst reißt das Ziehen ab
+  area.addEventListener('contextmenu', (event) => event.preventDefault());
   // Tastatur (Tab) auf eine Karte außerhalb des Ausschnitts: Der Browser scrollt die Fläche.
   // Das in eine Verschiebung des Tisches umrechnen.
   area.addEventListener('scroll', () => {
@@ -361,22 +661,35 @@ export function initTableView() {
   el('table-zoom-in').addEventListener('click', () => zoomCenter(1.4));
   el('table-zoom-out').addEventListener('click', () => zoomCenter(1 / 1.4));
   el('table-fit').addEventListener('click', showAll);
+  el('table-sort').addEventListener('click', handleSort);
+  el('table-undo').addEventListener('click', handleUndo);
+  el('table-take-deck').addEventListener('click', handleTakeDeck);
+  el('table-menu-button').addEventListener('click', () => {
+    el('table-menu').hidden = !el('table-menu').hidden;
+    el('table-name-input').value = table?.name ?? '';
+    showMessage(el('table-menu-message'), '');
+  });
+  el('table-rename-form').addEventListener('submit', handleRename);
+  el('table-delete').addEventListener('click', handleDelete);
 
-  // Handy gedreht oder Fenster geändert: neu anordnen, wenn sich die Form deutlich ändert
+  // Handy gedreht oder Fenster geändert. Ein noch nicht gespeicherter Tisch wird neu sortiert,
+  // wenn sich die Form deutlich ändert; ein gespeicherter behält seine Anordnung.
   new ResizeObserver(() => {
     const { width, height } = screenSize();
     if (!data || !table || width === 0 || height === 0) return;
-    const shapeChange = (width / height) / (tableScreen.width / tableScreen.height);
-    if (shapeChange > 1.25 || shapeChange < 0.8) {
-      isFitted = true;
-      render();
+    const shapeChange = sortedFor && (width / height) / (sortedFor.width / sortedFor.height);
+    if (!table.id && pendingSaves === 0 && !drag && (shapeChange > 1.25 || shapeChange < 0.8)) {
+      sortFresh();
+      refreshPositions();
+      showAll();
     } else if (isFitted) showAll();
     else setView(view);
   }).observe(area);
 
   const reload = () => {
-    if (deckId && !el('view-tisch').hidden) load();
+    if (route && !el('view-tisch').hidden) load();
   };
+  window.addEventListener('tables-changed', reload);
   window.addEventListener('decks-changed', reload);
   window.addEventListener('collection-changed', reload);
   window.addEventListener('carddata-changed', reload);
