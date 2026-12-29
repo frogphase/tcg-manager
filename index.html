@@ -267,6 +267,8 @@
             <summary>Probleme anzeigen</summary>
             <ul id="deck-problems" class="problem-list"></ul>
           </details>
+          <!-- Öffnet die Ansicht "Tisch" (#tisch/deck/<id>), Adresse setzt deckView.js -->
+          <a id="deck-table-link" class="button button-secondary panel-link" href="#decks">Auf dem Tisch ansehen</a>
           <!-- Fehler beim Speichern einer Kartenänderung -->
           <p id="deck-save-error" class="error" role="alert"></p>
 
@@ -335,6 +337,29 @@
             <div id="deck-stats" class="deck-stats"></div>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- Tisch: alle Karten eines Decks als Bilder, füllt den Platz zwischen Kopfzeile und Leiste unten.
+         Inhalt baut tableView.js -->
+    <section id="view-tisch" class="table-view" data-title="Tisch" hidden>
+      <div class="table-head">
+        <a id="table-back" href="#decks" class="table-back" aria-label="Zurück zum Deck">←</a>
+        <div class="table-info">
+          <p id="table-name" class="table-name"></p>
+          <p id="table-counts" class="table-counts"></p>
+        </div>
+        <div id="table-curve" class="table-curve" role="img" hidden></div>
+      </div>
+      <div id="table-area" class="table-area">
+        <div id="table-world" class="table-world"></div>
+      </div>
+      <p id="table-status" class="list-status table-status" role="status" hidden></p>
+      <div class="table-tools">
+        <button type="button" id="table-fit" class="table-tool table-fit">Alles zeigen</button>
+        <button type="button" id="table-zoom-out" class="table-tool" aria-label="Kleiner">−</button>
+        <span id="table-zoom" class="table-zoom">100 %</span>
+        <button type="button" id="table-zoom-in" class="table-tool" aria-label="Größer">+</button>
       </div>
     </section>
 

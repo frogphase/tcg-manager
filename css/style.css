@@ -2552,3 +2552,260 @@ a.button {
   font: inherit;
   font-weight: 700;
 }
+
+/* ===== Tisch (tableView.js) ===== */
+/* Füllt genau den Platz zwischen Kopfzeile und Navigation; die Seite selbst scrollt nicht.
+   55px = Höhe der Kopfzeile (.app-header) */
+.table-view {
+  position: fixed;
+  inset: 55px 0 calc(var(--nav-height) + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  background: #14120f;
+}
+
+.table-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 4px 0;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.table-back {
+  flex-shrink: 0;
+  width: var(--touch);
+  line-height: var(--touch);
+  font-size: 1.4rem;
+  text-align: center;
+  text-decoration: none;
+}
+
+.table-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.table-name,
+.table-counts {
+  margin: 0;
+  line-height: 1.3;
+}
+
+.table-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.table-counts {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+/* Kleine Kostenkurve rechts im Kopf */
+.table-curve {
+  flex-shrink: 0;
+  display: flex;
+  gap: 2px;
+}
+
+.table-curve-column {
+  width: 13px;
+  text-align: center;
+}
+
+.table-curve-area {
+  display: flex;
+  align-items: flex-end;
+  height: 28px;
+  border-bottom: 1px solid var(--border);
+}
+
+.table-curve-bar {
+  width: 100%;
+  background: var(--accent);
+  border-radius: 2px 2px 0 0;
+}
+
+.table-curve-label {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.65rem;
+  line-height: 1.3;
+}
+
+/* Die Fläche. touch-action: none → Wischen und Zoomen macht tableView.js, nicht der Browser. */
+.table-area {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+
+/* Der ganze Tisch wird als ein Stück verschoben und gezoomt (transform) */
+.table-world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+
+.table-card {
+  position: absolute;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px #000, 0 2px 6px rgba(0, 0, 0, 0.6);
+  color: var(--text);
+  font: inherit;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.table-card:focus-visible {
+  outline: 4px solid var(--accent);
+}
+
+.table-card-name {
+  position: absolute;
+  inset: 8px;
+  font-size: 1rem;
+  line-height: 1.2;
+}
+
+.table-card img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Hochkant gespeichertes Bild einer quer liegenden Karte: um die Mitte drehen */
+.table-card img.is-turned {
+  inset: auto;
+  top: 50%;
+  left: 50%;
+  width: 146px;
+  height: 204px;
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+
+.table-card-count,
+.table-card-missing {
+  position: absolute;
+  top: 4px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.table-card-count {
+  right: 4px;
+  background: var(--accent);
+  color: #1c1a17;
+}
+
+.table-card-missing {
+  left: 4px;
+  background: var(--error);
+  color: #1c1a17;
+  font-size: 1.1rem;
+  line-height: 1.8;
+}
+
+/* Nah dran: Marken kleiner und unter die Namenszeile, damit der Kartenname lesbar bleibt */
+.is-near .table-card-count,
+.is-near .table-card-missing {
+  top: 26px;
+  padding: 0 6px;
+  font-size: 0.75rem;
+  line-height: 17px;
+}
+
+.table-label {
+  position: absolute;
+  white-space: nowrap;
+  line-height: 34px;
+}
+
+.table-label-title {
+  font-size: 1.6rem;
+  font-weight: 700;
+}
+
+.table-label-cost {
+  color: var(--text-muted);
+  font-size: 1.3rem;
+}
+
+.table-status {
+  position: absolute;
+  top: 40%;
+  left: var(--gap);
+  right: var(--gap);
+  text-align: center;
+}
+
+/* Bedienung unten: mit dem Daumen erreichbar */
+.table-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+}
+
+.table-tool {
+  min-width: var(--touch);
+  height: var(--touch);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 1.3rem;
+  cursor: pointer;
+}
+
+.table-fit {
+  margin-right: auto;
+  padding: 0 16px;
+  font-size: 0.95rem;
+}
+
+.table-zoom {
+  min-width: 3.5em;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+/* Handy im Querformat: Die Höhe ist knapp. Der Tisch nimmt den ganzen Bildschirm (zurück per ←),
+   die Bedienung schwebt unten rechts über den Karten. */
+@media (max-height: 500px) {
+  .table-view {
+    inset: 0;
+    z-index: 11;   /* über der Navigation (10) */
+  }
+
+  .table-tools {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    padding: 6px;
+    border: 1px solid var(--border);
+    border-radius: 8px 0 0 0;
+  }
+}

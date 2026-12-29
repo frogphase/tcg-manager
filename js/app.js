@@ -10,6 +10,7 @@
 import { initSearchView, showSearchView } from './views/searchView.js';
 import { initCollectionView, showCollectionView } from './views/collectionView.js';
 import { initDeckView, showDeckView } from './views/deckView.js';
+import { initTableView, showTableView } from './views/tableView.js';
 import { initFriendsView, showFriendsView } from './views/friendsView.js';
 import { initDiaryView, showDiaryView } from './views/diaryView.js';
 import { initSettingsView } from './views/settingsView.js';
@@ -20,9 +21,10 @@ import { requestSync } from './storage.js';
 const DEFAULT_VIEW = 'suche';
 
 // Ansichten ohne eigenen Punkt in der Leiste unten: Welcher Punkt soll dort leuchten?
-// (Freunde erreicht man über die Optionen.)
+// (Freunde erreicht man über die Optionen, den Tisch über ein Deck.)
 const NAV_PARENT = {
   freunde: 'einstellungen',
+  tisch: 'decks',
 };
 
 // Was beim Sichtbarwerden einer Ansicht passieren soll (z. B. geänderte Daten nachladen)
@@ -30,6 +32,7 @@ const onShow = {
   suche: showSearchView,
   sammlung: showCollectionView,
   decks: showDeckView,
+  tisch: showTableView,
   tagebuch: showDiaryView,
   freunde: showFriendsView,
 };
@@ -134,6 +137,7 @@ const serviceWorkerReady = registerServiceWorker();
 initSearchView();
 initCollectionView();
 initDeckView();
+initTableView();
 initDiaryView();
 initFriendsView();
 initSettingsView(serviceWorkerReady);

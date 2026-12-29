@@ -347,6 +347,7 @@ function editorState() {
 // Kopf: Name, Zahlen, Prüfergebnis und (aufklappbar) die Probleme
 function renderDeckHead() {
   el('deck-summary').textContent = currentDeck.name;
+  el('deck-table-link').href = `#tisch/deck/${encodeURIComponent(currentDeck.id)}`;
   renderCheckResult({
     counts: el('deck-counts'),
     result: el('deck-check-result'),
