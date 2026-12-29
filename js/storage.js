@@ -988,7 +988,7 @@ export async function createTable(fields) {
   return saved;
 }
 
-// Ändert einen Tisch. changes darf name, cards und labels enthalten. Liefert den Tisch.
+// Ändert einen Tisch. changes darf name, deck_id, cards und labels enthalten. Liefert den Tisch.
 export async function updateTable(tableId, changes) {
   const userId = currentUserId();
   const now = new Date().toISOString();
@@ -1001,6 +1001,7 @@ export async function updateTable(tableId, changes) {
     }
     const updated = { ...table, updated_at: now };
     if ('name' in changes) updated.name = cleanTableName(changes.name);
+    if ('deck_id' in changes) updated.deck_id = changes.deck_id ?? null;
     if ('cards' in changes) updated.cards = normalizeTableCards(changes.cards);
     if ('labels' in changes) updated.labels = normalizeTableLabels(changes.labels);
     const saved = isSynced(userId) ? markChanged(updated, now) : updated;

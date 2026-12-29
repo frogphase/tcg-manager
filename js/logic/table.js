@@ -402,6 +402,27 @@ export function sameCards(tableCards, deckCards) {
   return a.size === b.size && [...a].every(([key, count]) => b.get(key) === count);
 }
 
+// Was ändert sich am Deck, wenn es die Karten des Tisches bekommt?
+// Liefert { added, removed }, jeweils [{ name, quantity }] nach Namen sortiert.
+export function deckChanges(tableCards, deckCards, cardsById) {
+  const onTable = countByKey(tableCards);
+  const inDeck = countByKey(deckCards);
+  const added = [];
+  const removed = [];
+  const seen = new Set();
+  for (const c of [...tableCards, ...deckCards]) {
+    const key = cardKey(c);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const difference = (onTable.get(key) ?? 0) - (inDeck.get(key) ?? 0);
+    const entry = { name: cardsById.get(c.card_id)?.name ?? 'Unbekannte Karte', quantity: Math.abs(difference) };
+    if (difference > 0) added.push(entry);
+    if (difference < 0) removed.push(entry);
+  }
+  const byName = (a, b) => a.name.localeCompare(b.name, 'de');
+  return { added: added.sort(byName), removed: removed.sort(byName) };
+}
+
 // Übernimmt den Stand des Decks: Vorhandene Karten bleiben liegen (mit neuer Anzahl),
 // entfernte verschwinden, neue kommen in eine Reihe unter alles andere.
 export function applyDeckToTable(tableCards, deckCards, cardsById) {

@@ -5,11 +5,12 @@
 // - #tisch/neu             ein leerer Tisch; gespeichert wird er mit der ersten Karte
 // Karte ziehen = Karte verschieben, daneben ziehen = Tisch verschieben, zwei Finger = zoomen,
 // antippen = groß ansehen, Anzahl ändern oder wegnehmen, nach unten ziehen = wegnehmen.
-// Neue Karten kommen über „+ Karten“ (tablePicker.js). Das Deck selbst ändert sich dabei nicht.
+// Neue Karten kommen über „+ Karten“ (tablePicker.js). Das Deck selbst ändert sich dabei nicht,
+// erst „Zum Deck machen“ (tableDeckPanel.js) legt ein neues Deck an oder aktualisiert das vorhandene.
 // Wo welche Karte liegt, rechnet logic/table.js; gespeichert wird über storage.js.
 
 import {
-  getDeck, getAllCards, getAllPrintings, getCollection,
+  getDeck, createDeck, updateDeck, getAllCards, getAllPrintings, getCollection,
   getTables, getTable, createTable, updateTable, deleteTable,
 } from '../storage.js';
 import { ownedCardCounts, copiesInDeck, canAddCopy, isDeckable } from '../logic/decks.js';
@@ -30,11 +31,14 @@ import {
   initTablePicker, setPickerState, setPickerOpen, isPickerOpen, showPickerFeedback,
 } from './tablePicker.js';
 
+import { initDeckPanel, setDeckPanelState, setDeckPanelOpen } from './tableDeckPanel.js';
+
 const TAP_TOLERANCE = 8;     // so viele Pixel darf der Finger wackeln, ohne dass es als Ziehen zählt
 const NEAR_FROM = 0.55;      // ab diesem Zoom sind Kartennamen lesbar → kleine Marken unter dem Namen
 const SHARP_FROM = 1.3;      // ab so vielen echten Pixeln pro Tisch-Pixel das schärfere Bild laden
 const EDGE = 36;             // so nah am Rand schiebt eine gezogene Karte den Tisch weiter
 const TRASH_HEIGHT = 64;     // Streifen „Hier loslassen“, solange man eine Karte zieht
+const BUTTONS_HEIGHT = 60;   // „Zum Deck machen“ und „+ Karten“ unten in der Fläche
 const MAX_UNDO = 50;
 
 const el = (id) => document.getElementById(id);
@@ -47,6 +51,7 @@ let items = [];              // table.cards mit Größe und Kartendaten, gleiche
 let buttons = [];            // das Element zu jeder Karte, gleiche Reihenfolge
 let bounds = null;           // Rechteck, in dem alles liegt
 let undoStack = [];          // frühere Stände { cards, labels }
+let replacedDeck = null;     // Deck vor dem letzten Aktualisieren { id, cards }, für „Rückgängig“
 let lastAdded = null;        // zuletzt hingelegte Karte { index, x, y }: Die nächste kommt daneben
 let sortedFor = null;        // Flächengröße, für die ein ungespeicherter Tisch sortiert ist
 let view = null;             // Ausschnitt { scale, x, y }
@@ -182,7 +187,9 @@ function clearTable() {
   el('table-sort').disabled = true;
   el('table-undo').disabled = true;
   el('table-add').hidden = true;
+  el('table-to-deck').hidden = true;
   togglePicker(false);
+  toggleDeckPanel(false);
 }
 
 // Ein noch nicht gespeicherter Tisch: Deck passend zur Fläche sortiert hinlegen
@@ -293,6 +300,63 @@ function togglePicker(open) {
   if (!open) showPickerFeedback('');
 }
 
+// ===== Tisch zum Deck machen =====
+
+function toggleDeckPanel(open) {
+  setDeckPanelOpen(open);
+  el('view-tisch').classList.toggle('has-deck-panel', open);
+}
+
+// Legt ein neues Deck aus allen Karten an. Der Tisch gehört danach zu diesem Deck, damit man
+// es später vom selben Tisch aus aktualisieren kann. Ein altes Ausgangsdeck bleibt unberührt.
+async function handleCreateDeck(name) {
+  const target = table;
+  const deck = await createDeck(name, target.cards);
+  const changes = { deck_id: deck.id };
+  // Nie benannter Tisch: heißt ab jetzt wie sein Deck, dann findet man ihn leichter wieder
+  if (target.name.startsWith('Tisch vom ')) changes.name = deck.name;
+  try {
+    await save(changes);
+    Object.assign(target, changes);
+    if (table === target) {
+      data.deck = deck;
+      renderHead();
+    }
+  } catch (error) {
+    // Das Deck gibt es trotzdem, also nicht als Fehlschlag melden (sonst legt man es doppelt an)
+    console.error('Tisch konnte nicht mit dem Deck verbunden werden:', error);
+    el('table-save-error').textContent = `Der Tisch konnte nicht gespeichert werden: ${error.message}`;
+  }
+  return deck;
+}
+
+async function handleUpdateDeck() {
+  const target = table;
+  const before = await getDeck(target.deck_id);
+  if (!before) throw new Error('Das Deck gibt es nicht (mehr).');
+  const deck = await updateDeck(before.id, { cards: target.cards });
+  replacedDeck = { id: before.id, cards: before.cards };
+  deckSaved(target, deck);
+  return deck;
+}
+
+async function handleRestoreDeck() {
+  const target = table;
+  const deck = await updateDeck(replacedDeck.id, { cards: replacedDeck.cards });
+  replacedDeck = null;
+  // Den Tisch als neueren Stand merken, sonst käme der Hinweis „Das Deck wurde seitdem geändert“
+  await save({ cards: target.cards });
+  target.updated_at = new Date().toISOString();
+  deckSaved(target, deck);
+}
+
+function deckSaved(target, deck) {
+  changeCount++;   // Ein gerade laufendes Laden kennt den neuen Stand des Decks noch nicht
+  if (table !== target) return;
+  data.deck = deck;
+  renderHead();
+}
+
 async function handleRename(event) {
   event.preventDefault();
   if (!table) return;
@@ -360,6 +424,8 @@ function renderHead() {
   const differs = Boolean(deck) && !sameCards(table.cards, deck.cards);
   el('table-take-deck-menu').hidden = !differs;
   el('table-deck-changed').hidden = !differs || !(deck.updated_at > table.updated_at);
+  el('table-to-deck').hidden = table.cards.length === 0;
+  setDeckPanelState({ table, deck, cardsById });
 }
 
 // ===== Karten =====
@@ -535,7 +601,10 @@ function setView(next) {
 function showAll() {
   if (!table) return;
   isFitted = true;
-  setView(fitView(bounds, screenSize()));
+  // Im Hochformat liegen unten zwei Knöpfe über der Fläche: Dort soll keine Karte verschwinden
+  const { width, height } = screenSize();
+  const covered = height > width && !el('table-to-deck').hidden && !el('view-tisch').matches('.has-picker, .has-deck-panel');
+  setView(fitView(bounds, { width, height: covered ? height - BUTTONS_HEIGHT : height }));
 }
 
 function zoomBy(factor, x, y) {
@@ -822,6 +891,13 @@ export function initTableView() {
   el('table-take-deck').addEventListener('click', handleTakeDeck);
   el('table-take-deck-menu').addEventListener('click', handleTakeDeck);
   el('table-add').addEventListener('click', () => togglePicker(true));
+  el('table-to-deck').addEventListener('click', () => toggleDeckPanel(true));
+  initDeckPanel({
+    onCreate: handleCreateDeck,
+    onUpdate: handleUpdateDeck,
+    onRestore: handleRestoreDeck,
+    onClose: () => toggleDeckPanel(false),
+  });
   initTablePicker({ onAdd: handleAdd, onClose: () => togglePicker(false) });
   el('table-menu-button').addEventListener('click', () => {
     el('table-menu').hidden = !el('table-menu').hidden;

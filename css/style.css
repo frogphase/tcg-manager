@@ -2906,7 +2906,11 @@ a.button {
 }
 
 .has-picker .table-add,
-.has-picker .table-tools {
+.has-picker .table-to-deck,
+.has-picker .table-tools,
+.has-deck-panel .table-add,
+.has-deck-panel .table-to-deck,
+.has-deck-panel .table-tools {
   display: none;
 }
 
@@ -3145,5 +3149,85 @@ a.button {
   .table-add {
     right: auto;
     left: 12px;
+  }
+}
+
+/* ===== Tisch: "Zum Deck machen" (tableDeckPanel.js) ===== */
+
+.table-to-deck {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  min-height: 52px;
+  padding: 0 18px;
+  border: 1px solid var(--accent);
+  border-radius: 26px;
+  background: var(--surface);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6);
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.table-deck-panel {
+  flex: 0 1 auto;
+  max-height: 65%;
+  padding: 8px 12px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--bg);
+  border-top: 2px solid var(--accent);
+}
+
+.table-deck-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  margin-bottom: 8px;
+}
+
+.table-deck-head h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.table-deck-head .table-picker-close {
+  height: 44px;
+}
+
+.table-deck-source,
+.table-deck-check {
+  margin-top: 12px;
+  font-size: 0.9rem;
+}
+
+.table-deck-panel p {
+  margin: 0 0 4px;
+}
+
+.table-deck-panel ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.table-deck-check {
+  color: var(--text-muted);
+}
+
+@media (orientation: landscape) {
+  .table-deck-panel {
+    flex: 0 0 clamp(280px, 38%, 420px);
+    max-height: none;
+    border-top: none;
+    border-left: 2px solid var(--accent);
+  }
+}
+
+/* Querformat am Handy: über „+ Karten“, unten rechts schweben die Werkzeuge */
+@media (max-height: 500px) {
+  .table-to-deck {
+    bottom: 72px;
   }
 }

@@ -396,6 +396,35 @@
           </div>
           <p id="table-picker-feedback" class="table-picker-feedback" role="status"></p>
         </div>
+        <button type="button" id="table-to-deck" class="table-to-deck" hidden>Zum Deck machen</button>
+        <!-- Neues Deck anlegen oder das vorhandene aktualisieren (tableDeckPanel.js) -->
+        <div id="table-deck-panel" class="table-deck-panel" hidden>
+          <div class="table-deck-head">
+            <h2>Zum Deck machen</h2>
+            <button type="button" id="table-deck-close" class="table-picker-close" aria-label="Schließen">✕</button>
+          </div>
+          <div id="table-deck-form">
+            <form id="table-deck-create-form" class="inline-form">
+              <input type="text" id="table-deck-name" required autocomplete="off" enterkeyhint="done" aria-label="Name des neuen Decks">
+              <button type="submit" id="table-deck-create" class="button">Neues Deck</button>
+            </form>
+            <div id="table-deck-source" class="table-deck-source" hidden>
+              <p id="table-deck-source-text"></p>
+              <ul id="table-deck-changes" class="table-deck-changes"></ul>
+              <button type="button" id="table-deck-update" class="button button-secondary">Deck aktualisieren</button>
+            </div>
+            <div id="table-deck-check" class="table-deck-check" hidden>
+              <p>Noch nicht spielbereit, speichern geht trotzdem:</p>
+              <ul id="table-deck-problems"></ul>
+            </div>
+          </div>
+          <div id="table-deck-done" hidden>
+            <p id="table-deck-done-text" role="status"></p>
+            <a id="table-deck-open" class="button panel-link" href="#decks">Deck öffnen</a>
+            <button type="button" id="table-deck-restore" class="button button-secondary">Rückgängig</button>
+          </div>
+          <p id="table-deck-message" class="message" role="status"></p>
+        </div>
         <!-- Erscheint, solange man eine Karte zieht -->
         <div id="table-trash" class="table-trash" hidden>Hier loslassen, um die Karte vom Tisch zu nehmen</div>
       </div>
